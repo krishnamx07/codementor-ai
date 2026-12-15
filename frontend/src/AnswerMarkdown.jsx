@@ -22,27 +22,71 @@ export function isArchitectureQuestion(question) {
 
 function parseArchitecture(text) {
   try {
-    const { components, connections, journey } = JSON.parse(text);
-    if (!Array.isArray(components) || !components.length || components.length > 10 ||
-        !Array.isArray(connections) || connections.length > 20) return null;
-    const validText = (value, length) => typeof value === 'string' && !!value.trim() && value.length <= length;
-    if (!components.every(item => item && validText(item.name, 100) && validText(item.description, 350))) return null;
-    const names = new Set(components.map(item => item.name));
-    if (names.size !== components.length || !connections.every(item =>
-      item && names.has(item.from) && names.has(item.to) && validText(item.label, 180))) return null;
+    const data = JSON.parse(text);
+    if (!Array.isArray(data?.components) || !Array.isArray(data.connections)) return null;
+    const clean = value => typeof value === 'string' ? value.trim() : '';
+    const names = new Map();
+    const components = [];
+    for (const item of data.components) {
+      const name = clean(item?.name).slice(0, 100);
+      if (!name || names.has(name.toLowerCase())) continue;
+      names.set(name.toLowerCase(), name);
+      components.push({ name, description: clean(item.description).slice(0, 350) });
+      if (components.length === 10) break;
+    }
+    if (!components.length) return null;
+    const resolve = value => names.get(clean(value).slice(0, 100).toLowerCase());
+    const connections = data.connections.flatMap(item => {
+      const from = resolve(item?.from);
+      const to = resolve(item?.to);
+      return from && to ? [{ from, to, label: clean(item.label).slice(0, 180) || 'Connects to' }] : [];
+    }).slice(0, 20);
+    const journey = data.journey;
     const validJourney = journey && validText(journey.summary, 320) &&
       Array.isArray(journey.steps) && journey.steps.length >= 3 && journey.steps.length <= 6 &&
-      journey.steps.every(step => step && names.has(step.component) &&
+      journey.steps.every(step => step && resolve(step.component) &&
         validText(step.title, 100) && validText(step.description, 280));
+    function validText(value, max) { return clean(value).length > 0 && clean(value).length <= max; }
     return { components, connections, journey: validJourney ? journey : null };
   } catch {
     return null;
   }
 }
 
+function looksLikeArchitecture(text) {
+  return /^\s*\{/.test(text) && /"components"\s*:/.test(text) && /"connections"\s*:/.test(text);
+}
+
+function leadingObjectEnd(text) {
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}' && --depth === 0) return i + 1;
+  }
+  return 0;
+}
+
+function DiagramUnavailable() {
+  return <p role="status">CodeMentor couldn’t render this diagram. Ask for the architecture again to retry.</p>;
+}
+
 export default function AnswerMarkdown({ text, assistant = true }) {
-  const standaloneModel = assistant && text.trimStart().startsWith('{') && parseArchitecture(text);
-  if (standaloneModel) return <ArchitectureFlow model={standaloneModel} />;
+  if (assistant && looksLikeArchitecture(text)) {
+    const end = leadingObjectEnd(text);
+    const model = end && parseArchitecture(text.slice(0, end));
+    return <>
+      {model ? <ArchitectureFlow model={model} /> : <DiagramUnavailable />}
+      {end > 0 && <AnswerMarkdown text={text.slice(end).trimStart()} />}
+    </>;
+  }
 
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
     pre({ node, children }) {
@@ -50,16 +94,15 @@ export default function AnswerMarkdown({ text, assistant = true }) {
       const language = code?.properties?.className || [];
       const content = code?.children?.map(child => child.value || '').join('') || '';
       const isArchitectureBlock = language.includes('language-architecture');
-      const isJsonBlock = language.length === 0 || language.includes('language-json');
-      if (assistant && (isArchitectureBlock || (isJsonBlock && content.trimStart().startsWith('{')))) {
+      if (assistant && (isArchitectureBlock || looksLikeArchitecture(content))) {
         const model = parseArchitecture(content);
-        if (model) return <ArchitectureFlow model={model} />;
+        return model ? <ArchitectureFlow model={model} /> : <DiagramUnavailable />;
       }
       const boxArt = /[\u2500-\u257f]/.test(content) ||
         (/(?:\+[-=]{3,}\+|[┌┐└┘])/u.test(content) && /(?:-->|→)/u.test(content));
-      if (assistant && (boxArt || isArchitectureBlock)) {
+      if (assistant && boxArt) {
         return <details className="raw-diagram">
-          <summary>{boxArt ? 'View original text diagram' : 'View diagram data'}</summary>
+          <summary>View original text diagram</summary>
           <pre tabIndex={0}>{children}</pre>
         </details>;
       }
