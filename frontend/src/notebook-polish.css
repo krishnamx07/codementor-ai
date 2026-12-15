@@ -1,0 +1,93 @@
+.source-dialog {
+  width: min(100% - 32px, 544px);
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: 18px;
+}
+.source-dialog-inner { padding: 24px; }
+.source-dialog-header { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
+.source-dialog-header h2 { margin: 0 0 5px; font-size: 24px; font-weight: 600; }
+.source-dialog-header p { margin: 0; color: var(--muted); font-size: 14px; }
+.source-dialog-header .icon-button { width: 44px; height: 44px; flex-shrink: 0; }
+.source-dialog .source-methods { margin: 22px 0 16px; }
+.source-dialog .source-methods button { min-height: 44px; font-size: 14px; }
+.source-dialog .source-methods button:enabled:hover { border-color: #829177; }
+.source-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 12px;
+  border: 1px dashed #a6b19d;
+  border-radius: 12px;
+  background: var(--soft);
+  text-align: center;
+}
+.source-drop > svg { color: #465b43; width: 22px; height: 22px; }
+.source-drop-text { min-width: 0; max-width: 100%; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.source-drop-text span, .source-dialog-footer p { color: var(--muted); font-size: 13px; }
+.source-file-picker { min-height: 44px; cursor: pointer; }
+#source-zip:focus-visible + .source-file-picker { outline: 2px solid #245bc0; outline-offset: 3px; }
+#source-zip:disabled + .source-file-picker { opacity: .65; cursor: not-allowed; }
+.source-dialog .repo-field { margin: 0; }
+.source-dialog .repo-field label { font-size: 14px; }
+.source-dialog .repo-field input { min-height: 44px; font-size: 16px; }
+.source-dialog .form-error { margin: 10px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.source-dialog-footer { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.source-dialog-footer p { margin: 0 0 12px; }
+.source-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.source-dialog-actions > button { min-height: 44px; }
+.architecture-map {
+  margin: 12px 0 20px;
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+.architecture-map figcaption { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+.architecture-map ul { padding: 0; list-style: none; margin: 0; }
+.architecture-components { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px; }
+.architecture-map li { margin: 0; }
+.architecture-components li { padding: 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); }
+.architecture-map p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+.architecture-connections { margin-top: 14px; }
+.architecture-connections h4 { margin: 0 0 5px; font-weight: 600; }
+.architecture-connections li { padding: 7px 0; border-top: 1px solid var(--line); }
+.architecture-connections li > div { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+.architecture-arrow { color: var(--accent); }
+.raw-diagram { margin: 12px 0; }
+.raw-diagram summary { min-height: 36px; padding: 6px 0; cursor: pointer; color: var(--accent); }
+.raw-diagram pre { max-height: 240px; overflow: auto; white-space: pre; overflow-wrap: normal; }
+@media (max-width: 420px) { .source-dialog-inner { padding: 16px; } }
+
+.architecture-connections .architecture-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, .9fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  font-size: 13px;
+}
+.architecture-endpoint {
+  padding: 8px 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.architecture-connector {
+  display: flex;
+  flex-direction: column;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.architecture-connector .architecture-arrow {
+  display: block;
+  font-size: 22px;
+  line-height: 1;
+}
+

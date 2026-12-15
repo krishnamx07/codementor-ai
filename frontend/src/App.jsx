@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState } from 'react';
+import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload } from 'react-icons/fi';
+import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
+import api from './api/api';
+import './App.css';
+
+const tools = [
+  { title: 'Project overview', subtitle: 'The big picture', icon: FiFileText, tone: 'blue', prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
+  { title: 'Architecture', subtitle: 'How it fits together', icon: FiMap, tone: 'purple', prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
+  { title: 'Code walkthrough', subtitle: 'Follow the logic', icon: FiCode, tone: 'green', prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
+  { title: 'Getting started', subtitle: 'From setup to running', icon: FiLayers, tone: 'peach', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
+];
+
+export default function App() {
+  const [connected, setConnected] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [indexed, setIndexed] = useState(false);
+  const [title, setTitle] = useState('Untitled notebook');
+  const [modal, setModal] = useState(false);
+  const [method, setMethod] = useState('zip');
+  const [zip, setZip] = useState(null);
+  const [url, setUrl] = useState('');
+  const [filter, setFilter] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [indexError, setIndexError] = useState('');
+  const [question, setQuestion] = useState('');
+  const [messages, setMessages] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [tab, setTab] = useState('chat');
+  const chatScroll = useRef(null);
+  const newestAnswer = useRef(null);
+  const pendingAnswerScroll = useRef(false);
+  const dialog = useRef(null);
+  const composer = useRef(null);
+  const sourceAction = useRef(null);
+  const pendingComposerFocus = useRef(false);
+  const ready = files.length > 0 && indexed;
+
+  useEffect(() => {
+    api.get('/api/health').then(() => setConnected(true)).catch(() => setConnected(false));
+    Promise.all([api.get('/api/files'), api.get('/api/chat/history')]).then(([project, history]) => {
+      const restored = project.data.files || [];
+      setFiles(restored);
+      if (restored.length) {
+        let saved = {}; try { saved = JSON.parse(sessionStorage.getItem('codementor-notebook') || '{}'); } catch {}
+        const signature = JSON.stringify(restored);
+        const matching = saved.signature === signature;
+        setTitle(matching && saved.title ? saved.title : 'Project notebook');
+        setIndexed(history.data.history.length > 0 || (matching && saved.indexed === true));
+        setMessages((history.data.history || []).map(message => message.role === 'user'
+          ? { ...message, text: message.text.split('\n\n' + architectureGuidance.split('\n')[0])[0] }
+          : message));
+        setNotes(matching ? saved.notes || [] : []);
+      }
+    }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (files.length) { try { sessionStorage.setItem('codementor-notebook', JSON.stringify({ signature: JSON.stringify(files), title, indexed, notes })); } catch {} }
+  }, [files, title, indexed, notes]);
+  useEffect(() => {
+    const panel = chatScroll.current;
+    if (!panel?.clientHeight) return;
+
+    const answer = newestAnswer.current;
+    if (pendingAnswerScroll.current && answer && messages.at(-1)?.role === 'ai') {
+      pendingAnswerScroll.current = false;
+      panel.scrollTop += answer.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    } else {
+      panel.scrollTop = panel.scrollHeight;
+    }
+  }, [messages, busy, tab]);
+  useEffect(() => { if (modal) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [modal]);
+
+  useEffect(() => {
+    if (tab === 'chat' && files.length > 0 && !busy && pendingComposerFocus.current) {
+      pendingComposerFocus.current = false;
+      composer.current?.focus({ preventScroll: true });
+    }
+  }, [tab, question, files.length, busy]);
+
+  function closeModal() {
+    if (busy) return;
+    setModal(false);
+    setError('');
+  }
+
+  function goToSources() {
+    setTab('sources');
+    requestAnimationFrame(() => sourceAction.current?.focus());
+  }
+
+  function draftFileQuestion(path) {
+    pendingComposerFocus.current = true;
+    setQuestion(current => current.trim()
+      ? current.trimEnd() + '\nReferenced file: ' + path
+      : 'What does ' + path + ' do?');
+    setTab('chat');
+  }
+  function selectZip(file) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setZip(null);
+      setError('Choose a file ending in .zip.');
+      return;
+    }
+    setZip(file);
+    setError('');
+  }
+
+  async function loadProject(e) {
+    e.preventDefault(); setError('');
+    if (method === 'zip' && !zip) { setError('Choose a ZIP file to continue.'); return; }
+    if (method === 'github' && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\.git)?\/?$/.test(url.trim())) { setError('Enter a public repository URL, such as https://github.com/owner/repository.'); return; }
+    setBusy('import');
+    try {
+      let response;
+      if (method === 'zip') { const data = new FormData(); data.append('file', zip); response = await api.post('/api/upload-zip', data); }
+      else response = await api.post('/api/import-github', { repo_url: url.trim() });
+      setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
+      setTitle(method === 'zip' ? zip.name.replace(/\.zip$/i, '') : url.trim().replace(/\/$/, '').split('/').pop().replace(/\.git$/, ''));
+      setModal(false); setTab('sources');
+    } catch (err) { setError(err.response?.data?.detail || 'Could not add this project. Check your connection and try again.'); }
+    finally { setBusy(''); }
+  }
+  async function indexProject() {
+    setBusy('index'); setIndexError('');
+    try { await api.post('/api/index-project'); setIndexed(true); setMessages([]); setTab('chat'); }
+    catch (err) { setIndexError(err.response?.data?.detail || 'Indexing failed. Please try again.'); setTab('sources'); }
+    finally { setBusy(''); }
+  }
+  async function ask(text = question) {
+    const value = text.trim(); if (!value || busy || !ready) return;
+    setQuestion(''); setError(''); setTab('chat'); setMessages(old => [...old, { role: 'user', text: value }]); setBusy('chat');
+    try {
+      const request = isArchitectureQuestion(value) ? value + '\n\n' + architectureGuidance : value;
+      const { data } = await api.post('/api/chat', { question: request });
+      pendingAnswerScroll.current = true;
+      setMessages(old => [...old, { role: 'ai', text: data.answer, sources: data.sources }]);
+    }
+    catch (err) { setError(err.response?.data?.detail || 'The answer could not be generated. Please try again.'); setQuestion(value); }
+    finally { setBusy(''); }
+  }
+  async function clearChat() {
+    setBusy('clear');
+    setError('');
+    try { await api.post('/api/chat/clear'); setMessages([]); }
+    catch { setError('Could not clear the conversation. Please try again.'); }
+    finally { setBusy(''); }
+  }
+  function downloadNotes() {
+    const blob = new Blob([notes.map(n => n.text).join('\n\n---\n\n')], { type: 'text/markdown' });
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${title}-notes.md`; link.click(); URL.revokeObjectURL(link.href);
+  }
+  return <div className="app-shell">
+    <a className="skip-link" href="#chat" onClick={() => setTab('chat')}>Skip to chat</a>
+    <header className="topbar">
+      <div className="brand"><span className="brand-icon"><FiBookOpen aria-hidden="true" /></span>CodeMentor</div>
+      <div className="header-right"><span className={`connection ${connected ? 'online' : ''}`} role="status"><i />{connected === null ? 'Connecting' : connected ? 'Connected' : 'Offline'}</span><span className="local-label">Hosted workspace</span></div>
+    </header>
+    <div className="notebook-bar"><div className="notebook-title"><FiBookOpen aria-hidden="true" /><h1>{title}</h1></div><span className="notebook-meta">{files.length ? `${files.length} source files` : ''}</span></div>
+    <nav className="mobile-tabs" aria-label="Workspace panels">{['sources', 'chat', 'studio'].map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>
+    <main className="workspace">
+      <aside className={`panel sources-panel ${tab === 'sources' ? 'mobile-active' : ''}`} aria-label="Sources">
+        <div className="panel-heading"><h2>Sources</h2></div>
+        <div className="source-actions"><button ref={files.length && !indexed ? undefined : sourceAction} className="outline-button full" onClick={() => { setError(''); setModal(true); }} disabled={!!busy}><FiPlus aria-hidden="true" /> Add sources</button></div>
+        {files.length ? <>
+          <div className="source-search"><FiSearch aria-hidden="true" /><input aria-label="Search source files" placeholder="Search sources" value={filter} onChange={e => setFilter(e.target.value)} /></div>
+          <div className="source-caption"><span>{files.length} source files</span><span>{indexed ? 'Indexed' : 'Not indexed'}</span></div>
+          <div className="file-list">{files.filter(f => f.path.toLowerCase().includes(filter.toLowerCase())).map(file => <button type="button" className="file-row" key={file.path} title={file.path} disabled={!!busy} aria-label={'Ask about ' + file.path} onClick={() => draftFileQuestion(file.path)}><span className="file-icon"><FiFileText aria-hidden="true" /></span><span className="file-name"><strong>{file.path.split('/').pop()}</strong><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Project root'}</small></span><span className="line-count">{file.lines} ln</span></button>)}{!files.some(f => f.path.toLowerCase().includes(filter.toLowerCase())) && <p className="muted empty-search">No matching source files.</p>}</div>
+          <div className="index-area"><p><FiLayers aria-hidden="true" />{indexed ? 'Sources are ready for your questions.' : 'Index your sources to start exploring.'}</p>{indexed
+      ? <span className="indexed-status"><FiCheck aria-hidden="true" /> Project indexed</span>
+      : <button ref={sourceAction} className="primary-button full" disabled={!!busy} onClick={indexProject}>
+          {busy === 'index' ? 'Indexing project…' : 'Index project'}
+        </button>}
+    {indexError && <p className="index-error" role="alert">{indexError}</p>}</div>
+        </> : <div className="sources-empty"><span className="empty-symbol"><FiFileText aria-hidden="true" /></span><h3>Your sources live here</h3><p>Add a codebase to give your notebook context. Import a repository or upload a ZIP.</p><span className="supported">ZIP files · Public GitHub repositories</span></div>}
+        <div className="panel-foot"><FiBookOpen aria-hidden="true" /><span>Grounded in your source code</span></div>
+      </aside>
+
+      <section id="chat" className={`panel chat-panel ${tab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat">
+        <div className="panel-heading"><h2>Chat</h2><div className="chat-heading-actions"><span className="small-label">{ready ? 'Ready to explore' : 'Source-grounded answers'}</span>{messages.length > 0 && <button className="icon-button" aria-label="Clear conversation" title="Clear conversation" disabled={!!busy} onClick={clearChat}><FiTrash2 aria-hidden="true" /></button>}</div></div>
+        <div className="chat-scroll" ref={chatScroll} aria-busy={busy === 'chat'}>
+          {!messages.length ? <div className="chat-welcome"><span className="notebook-emblem"><FiBookOpen aria-hidden="true" /></span><span className="eyebrow">YOUR CODE, CONNECTED</span><h2>{ready ? 'Meet your codebase.' : 'A clearer way to\nunderstand your code.'}</h2><p>{ready ? 'Explore the architecture, follow the logic, and find answers in your source files.' : 'Bring your project into focus. Add your sources, ask a question, and turn complex code into understanding.'}</p>{!files.length ? <button className="primary-button" onClick={() => { setError(''); setModal(true); }}><FiPlus aria-hidden="true" /> Add your first project</button> : !indexed ? <button className="primary-button" disabled={!!busy} onClick={indexProject}><FiLayers aria-hidden="true" />{busy === 'index' ? 'Indexing your sources…' : 'Index sources to start'}</button> : <div className="suggestions">{['Summarize this project', 'How is the code organized?', 'Where should I start?'].map(q => <button key={q} onClick={() => ask(q)} disabled={!!busy}>{q}<FiChevronRight aria-hidden="true" /></button>)}</div>}</div> : messages.map((m, i) => <article key={i} ref={i === messages.length - 1 && m.role === 'ai' ? newestAnswer : null} className={`message ${m.role}`}><div className="message-author">{m.role === 'ai' ? <><FiBookOpen aria-hidden="true" />CodeMentor</> : 'You'}</div><div className="message-content"><AnswerMarkdown text={m.text} assistant={m.role === 'ai'} /></div>{m.sources?.length > 0 && <details className="citations"><summary>{m.sources.length} referenced source{m.sources.length > 1 ? 's' : ''}</summary>{m.sources.map(s => <button type="button" className="citation-link" key={s} disabled={!!busy || !ready} onClick={() => draftFileQuestion(s)}><FiFileText aria-hidden="true" />{s}</button>)}</details>}{m.role === 'ai' && <button className="text-button" disabled={notes.some(n => n.text === m.text)} onClick={() => setNotes(old => [...old, { id: crypto.randomUUID(), text: m.text }])}><FiPlus aria-hidden="true" />{notes.some(n => n.text === m.text) ? 'Saved to notes' : 'Save to note'}</button>}</article>)}
+          {busy === 'chat' && <div role="status" className="thinking"><span className="spinner" />Reading your sources…</div>}
+        </div>
+        {error && !modal && <div className="error-banner" role="alert">{error}</div>}
+        <div className="composer-area"><form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
+      </section>
+
+      <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-label="Studio"><div className="panel-heading"><h2>Studio</h2></div><div className="studio-content"><p className="studio-intro">See your project from a new angle.</p><div className="studio-grid">{tools.map(t => <button key={t.title} className={`studio-tool ${t.tone}`} disabled={!ready || !!busy} onClick={() => ask(t.prompt)}><t.icon aria-hidden="true" /><strong>{t.title}</strong><span>{t.subtitle}</span></button>)}</div>{!ready && <button className="outline-button full studio-next" onClick={goToSources}>{files.length ? 'Go to sources to index' : 'Go to sources to add a project'}</button>}<div className="notes-heading"><h3>Saved notes <span>{notes.length}</span></h3>{notes.length > 0 && <button className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}</div>{notes.length ? <div className="notes-list">{notes.map(n => <details className="saved-note" key={n.id}><summary><FiFileText aria-hidden="true" />{n.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65)}</summary><AnswerMarkdown text={n.text} /></details>)}</div> : <div className="notes-empty"><FiMessageSquare aria-hidden="true" /><h4>A space for your insights</h4><p>Save useful answers from your conversation. Find them here whenever you need them.</p></div>}</div><div className="studio-footer"><span className="tiny-mark"><FiCode aria-hidden="true" /></span><p>Less searching.<br /><strong>More understanding.</strong></p></div></aside>
+    </main>
+
+    <dialog
+      className="source-dialog"
+      ref={dialog}
+      onCancel={event => { event.preventDefault(); closeModal(); }}
+      onClick={event => { if (event.target === dialog.current) closeModal(); }}
+      aria-labelledby="source-dialog-title"
+      aria-describedby="source-dialog-description"
+    >
+      <div className="source-dialog-inner">
+        <header className="source-dialog-header">
+          <div>
+            <h2 id="source-dialog-title">Add sources</h2>
+            <p id="source-dialog-description">Upload a ZIP or import a public GitHub repository.</p>
+          </div>
+          <button type="button" className="icon-button" autoFocus aria-label="Close add sources" disabled={!!busy} onClick={closeModal}>
+            <FiX aria-hidden="true" />
+          </button>
+        </header>
+        <div className="source-methods" role="group" aria-label="Source type">
+          <button type="button" aria-pressed={method === 'zip'} disabled={!!busy} onClick={() => { setMethod('zip'); setError(''); }}>
+            <FiUpload aria-hidden="true" /> ZIP archive
+          </button>
+          <button type="button" aria-pressed={method === 'github'} disabled={!!busy} onClick={() => { setMethod('github'); setError(''); }}>
+            <FiGithub aria-hidden="true" /> GitHub
+          </button>
+        </div>
+        <form noValidate onSubmit={loadProject} aria-busy={busy === 'import'}>
+          {method === 'zip' ? (
+            <div
+              className="source-drop"
+              onDragOver={event => event.preventDefault()}
+              onDrop={event => { event.preventDefault(); if (!busy) selectZip(event.dataTransfer.files[0]); }}
+            >
+              <FiUpload aria-hidden="true" />
+              <div className="source-drop-text">
+                <strong>{zip ? zip.name : 'Drop your ZIP archive here'}</strong>
+                <span id="source-field-hint">{zip ? 'ZIP archive selected' : 'Use a .zip file containing your project’s source code.'}</span>
+              </div>
+              <input className="sr-only" id="source-zip" type="file" accept=".zip" disabled={!!busy}
+                aria-invalid={!!error} aria-describedby={error ? 'source-field-hint source-error' : 'source-field-hint'}
+                onChange={event => { selectZip(event.target.files[0]); event.target.value = ''; }} />
+              <label className="outline-button source-file-picker" htmlFor="source-zip">
+                {zip ? 'Change ZIP file' : 'Choose ZIP file'}
+              </label>
+            </div>
+          ) : (
+            <div className="repo-field">
+              <label htmlFor="repo-url">Public GitHub repository URL</label>
+              <input id="repo-url" type="url" placeholder="https://github.com/owner/repository" value={url}
+                onChange={event => { setUrl(event.target.value); setError(''); }} disabled={!!busy}
+                aria-invalid={!!error} aria-describedby={error ? 'source-error' : undefined} />
+            </div>
+          )}
+          {error && <p id="source-error" className="form-error" role="alert">{error}</p>}
+          {connected === false && <p className="form-error" role="status">The backend is offline. Reconnect before adding sources.</p>}
+          <footer className="source-dialog-footer">
+            {files.length > 0 && <p>Adding a project replaces the current sources, conversation, and notes.</p>}
+            <div className="source-dialog-actions">
+              <button type="button" className="outline-button" disabled={!!busy} onClick={closeModal}>Cancel</button>
+              <button type="submit" className="primary-button" disabled={!!busy || connected !== true}>
+                {busy === 'import' ? <><span className="spinner" />Adding project…</> : method === 'zip' ? 'Upload project' : 'Import repository'}
+              </button>
+            </div>
+          </footer>
+        </form>
+      </div>
+    </dialog>
+  </div>;
+}
+
+import './notebook-polish.css';
