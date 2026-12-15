@@ -91,9 +91,6 @@
   line-height: 1;
 }
 
-.workspace-key { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; margin-bottom: 8px; font-size: 12px; }
-.workspace-key input { min-height: 36px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--surface); }
-.workspace-key small { grid-column: 1 / -1; color: var(--muted); }
 
 .indexing-status {
   display: grid;

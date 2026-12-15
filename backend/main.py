@@ -2,8 +2,9 @@ import os
 import shutil
 import tempfile
 
-from fastapi import FastAPI, UploadFile, File, Header, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from groq import AuthenticationError, RateLimitError
+from services.workspace import reserve_chat_request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -155,15 +156,13 @@ def index_project():
 
 
 @app.post("/api/chat")
-def chat(request: ChatRequest, x_groq_key: str = Header(default="")):
+def chat(request: ChatRequest):
     
     if not request.question or not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
     if len(request.question) > 8000:
         raise HTTPException(status_code=400, detail="Use a question shorter than 8,000 characters.")
-    if not x_groq_key.startswith("gsk_") or len(x_groq_key) > 200:
-        raise HTTPException(status_code=400, detail="Enter your Groq API key in Chat to send a question.")
 
     if not is_project_indexed():
         raise HTTPException(
@@ -171,12 +170,18 @@ def chat(request: ChatRequest, x_groq_key: str = Header(default="")):
             detail="No project has been indexed yet. Please index a project first.",
         )
 
+    api_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Chat is temporarily unavailable. The host needs to configure Groq.")
+    if not reserve_chat_request():
+        raise HTTPException(status_code=429, detail="The chat limit was reached. Try again later.")
+
     try:
-        result = ask_question(request.question.strip(), x_groq_key)
+        result = ask_question(request.question.strip(), api_key)
     except AuthenticationError:
-        raise HTTPException(status_code=401, detail="Groq rejected this key. Check or replace it.") from None
+        raise HTTPException(status_code=503, detail="Chat is temporarily unavailable.") from None
     except RateLimitError:
-        raise HTTPException(status_code=429, detail="Your Groq quota is temporarily exhausted.") from None
+        raise HTTPException(status_code=429, detail="Chat is at capacity. Try again shortly.") from None
     except Exception:
         raise HTTPException(status_code=502, detail="Could not complete the request to Groq. Try again.") from None
 
