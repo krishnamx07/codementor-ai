@@ -129,6 +129,7 @@ def list_current_files():
         "status": "success",
         "total_files": len(files_info),
         "files": files_info,
+        "indexed": bool(files_info) and is_project_indexed(),
     }
 
 

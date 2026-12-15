@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api from './api/api';
@@ -11,8 +11,25 @@ const tools = [
   { title: 'Getting started', subtitle: 'From setup to running', icon: FiLayers, tone: 'peach', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
 ];
 
+const NOTEBOOK_KEY = 'codementor-notebook';
+
+function readNotebook() {
+  try { return JSON.parse(sessionStorage.getItem(NOTEBOOK_KEY) || '{}') || {}; }
+  catch { return {}; }
+}
+
+function writeNotebook(notebook) {
+  try { sessionStorage.setItem(NOTEBOOK_KEY, JSON.stringify(notebook)); } catch {}
+}
+
 export default function App() {
   const [connected, setConnected] = useState(null);
+  const [hydrated, setHydrated] = useState(false);
+  const restoreView = useRef(null);
+  const notebookState = useRef({});
+  const scrollPositions = useRef({});
+  const sourceScroll = useRef(null);
+  const studioScroll = useRef(null);
   const [files, setFiles] = useState([]);
   const [indexed, setIndexed] = useState(false);
   const [title, setTitle] = useState('Untitled notebook');
@@ -38,27 +55,65 @@ export default function App() {
   const ready = files.length > 0 && indexed;
 
   useEffect(() => {
-    api.get('/api/health').then(() => setConnected(true)).catch(() => setConnected(false));
-    Promise.all([api.get('/api/files'), api.get('/api/chat/history')]).then(([project, history]) => {
+    let cancelled = false;
+    async function restoreNotebook() {
+      try {
+        const [project, history] = await Promise.all([api.get('/api/files'), api.get('/api/chat/history')]);
+        if (cancelled) return;
+        setConnected(true);
       const restored = project.data.files || [];
       setFiles(restored);
       if (restored.length) {
-        let saved = {}; try { saved = JSON.parse(sessionStorage.getItem('codementor-notebook') || '{}'); } catch {}
+        const saved = readNotebook();
         const signature = JSON.stringify(restored);
         const matching = saved.signature === signature;
         setTitle(matching && saved.title ? saved.title : 'Project notebook');
-        setIndexed(history.data.history.length > 0 || (matching && saved.indexed === true));
+        setIndexed(project.data.indexed ?? (history.data.history.length > 0 || (matching && saved.indexed === true)));
+        if (matching) {
+          setTab(['sources', 'chat', 'studio'].includes(saved.tab) ? saved.tab : 'chat');
+          setFilter(saved.filter || '');
+          setQuestion(saved.question || '');
+          scrollPositions.current = { ...saved.positions };
+          restoreView.current = scrollPositions.current;
+        }
         setMessages((history.data.history || []).map(message => message.role === 'user'
           ? { ...message, text: message.text.split('\n\n' + architectureGuidance.split('\n')[0])[0] }
           : message));
         setNotes(matching ? saved.notes || [] : []);
       }
-    }).catch(() => {});
+      } catch {
+        if (!cancelled) setConnected(false);
+      } finally {
+        if (!cancelled) setHydrated(true);
+      }
+    }
+    restoreNotebook();
+    return () => { cancelled = true; };
   }, []);
-  useEffect(() => {
-    if (files.length) { try { sessionStorage.setItem('codementor-notebook', JSON.stringify({ signature: JSON.stringify(files), title, indexed, notes })); } catch {} }
-  }, [files, title, indexed, notes]);
-  useEffect(() => {
+
+  useLayoutEffect(() => {
+    if (!hydrated || !files.length) return;
+    notebookState.current = { signature: JSON.stringify(files), title, indexed, notes, tab, filter, question };
+    writeNotebook({ ...notebookState.current, positions: scrollPositions.current });
+  }, [hydrated, files, title, indexed, notes, tab, filter, question]);
+
+  function rememberScroll(name, event) {
+    if (!notebookState.current.signature) return;
+    scrollPositions.current[name] = event.currentTarget.scrollTop;
+    writeNotebook({ ...notebookState.current, positions: scrollPositions.current });
+  }
+
+  useLayoutEffect(() => {
+    if (!hydrated) return;
+    if (restoreView.current) {
+      for (const [name, ref] of Object.entries({ chat: chatScroll, sources: sourceScroll, studio: studioScroll })) {
+        if (ref.current?.clientHeight && Number.isFinite(restoreView.current[name])) {
+          ref.current.scrollTop = restoreView.current[name];
+        }
+      }
+      restoreView.current = null;
+      return;
+    }
     const panel = chatScroll.current;
     if (!panel?.clientHeight) return;
 
@@ -69,7 +124,14 @@ export default function App() {
     } else {
       panel.scrollTop = panel.scrollHeight;
     }
-  }, [messages, busy, tab]);
+  }, [hydrated, messages, busy]);
+
+  useLayoutEffect(() => {
+    const panel = { chat: chatScroll, sources: sourceScroll, studio: studioScroll }[tab]?.current;
+    if (panel?.clientHeight && Number.isFinite(scrollPositions.current[tab])) {
+      panel.scrollTop = scrollPositions.current[tab];
+    }
+  }, [tab]);
   useEffect(() => { if (modal) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [modal]);
 
   useEffect(() => {
@@ -117,6 +179,8 @@ export default function App() {
       let response;
       if (method === 'zip') { const data = new FormData(); data.append('file', zip); response = await api.post('/api/upload-zip', data); }
       else response = await api.post('/api/import-github', { repo_url: url.trim() });
+      scrollPositions.current = {};
+      setQuestion('');
       setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
       setTitle(method === 'zip' ? zip.name.replace(/\.zip$/i, '') : url.trim().replace(/\/$/, '').split('/').pop().replace(/\.git$/, ''));
       setModal(false); setTab('sources');
@@ -152,6 +216,8 @@ export default function App() {
     const blob = new Blob([notes.map(n => n.text).join('\n\n---\n\n')], { type: 'text/markdown' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${title}-notes.md`; link.click(); URL.revokeObjectURL(link.href);
   }
+  if (!hydrated) return <div className="app-shell"><p role="status" className="notebook-restoring">Restoring your notebook…</p></div>;
+
   return <div className="app-shell">
     <a className="skip-link" href="#chat" onClick={() => setTab('chat')}>Skip to chat</a>
     <header className="topbar">
@@ -179,7 +245,7 @@ export default function App() {
         {files.length ? <>
           <div className="source-search"><FiSearch aria-hidden="true" /><input aria-label="Search source files" placeholder="Search sources" value={filter} onChange={e => setFilter(e.target.value)} /></div>
           <div className="source-caption"><span>{files.length} source files</span><span>{indexed ? 'Indexed' : 'Not indexed'}</span></div>
-          <div className="file-list">{files.filter(f => f.path.toLowerCase().includes(filter.toLowerCase())).map(file => <button type="button" className="file-row" key={file.path} title={file.path} disabled={!!busy} aria-label={'Ask about ' + file.path} onClick={() => draftFileQuestion(file.path)}><span className="file-icon"><FiFileText aria-hidden="true" /></span><span className="file-name"><strong>{file.path.split('/').pop()}</strong><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Project root'}</small></span><span className="line-count">{file.lines} ln</span></button>)}{!files.some(f => f.path.toLowerCase().includes(filter.toLowerCase())) && <p className="muted empty-search">No matching source files.</p>}</div>
+          <div className="file-list" ref={sourceScroll} onScroll={event => rememberScroll('sources', event)}>{files.filter(f => f.path.toLowerCase().includes(filter.toLowerCase())).map(file => <button type="button" className="file-row" key={file.path} title={file.path} disabled={!!busy} aria-label={'Ask about ' + file.path} onClick={() => draftFileQuestion(file.path)}><span className="file-icon"><FiFileText aria-hidden="true" /></span><span className="file-name"><strong>{file.path.split('/').pop()}</strong><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Project root'}</small></span><span className="line-count">{file.lines} ln</span></button>)}{!files.some(f => f.path.toLowerCase().includes(filter.toLowerCase())) && <p className="muted empty-search">No matching source files.</p>}</div>
           <div className="index-area"><p><FiLayers aria-hidden="true" />{indexed ? 'Sources are ready for your questions.' : 'Index your sources to start exploring.'}</p>{indexed
       ? <span className="indexed-status"><FiCheck aria-hidden="true" /> Project indexed</span>
       : <button ref={sourceAction} className="primary-button full" disabled={!!busy} onClick={indexProject}>
@@ -192,7 +258,7 @@ export default function App() {
 
       <section id="chat" className={`panel chat-panel ${tab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat">
         <div className="panel-heading"><h2>Chat</h2><div className="chat-heading-actions"><span className="small-label">{ready ? 'Ready to explore' : 'Source-grounded answers'}</span>{messages.length > 0 && <button className="icon-button" aria-label="Clear conversation" title="Clear conversation" disabled={!!busy} onClick={clearChat}><FiTrash2 aria-hidden="true" /></button>}</div></div>
-        <div className="chat-scroll" ref={chatScroll} aria-busy={busy === 'chat'}>
+        <div className="chat-scroll" ref={chatScroll} onScroll={event => rememberScroll('chat', event)} aria-busy={busy === 'chat'}>
           {!messages.length ? <div className="chat-welcome"><span className="notebook-emblem"><FiBookOpen aria-hidden="true" /></span><span className="eyebrow">YOUR CODE, CONNECTED</span><h2>{ready ? 'Meet your codebase.' : 'A clearer way to\nunderstand your code.'}</h2><p>{ready ? 'Explore the architecture, follow the logic, and find answers in your source files.' : 'Bring your project into focus. Add your sources, ask a question, and turn complex code into understanding.'}</p>{!files.length ? <button className="primary-button" onClick={() => { setError(''); setModal(true); }}><FiPlus aria-hidden="true" /> Add your first project</button> : !indexed ? <button className="primary-button" disabled={!!busy} onClick={indexProject}>{busy === 'index' ? <><span className='indexing-wheel' aria-hidden='true' />Indexing your sources…</> : <><FiLayers aria-hidden='true' />Index sources to start</>}</button> : <div className="suggestions">{['Summarize this project', 'How is the code organized?', 'Where should I start?'].map(q => <button key={q} onClick={() => ask(q)} disabled={!!busy}>{q}<FiChevronRight aria-hidden="true" /></button>)}</div>}</div> : messages.map((m, i) => <article key={i} ref={i === messages.length - 1 && m.role === 'ai' ? newestAnswer : null} className={`message ${m.role}`}><div className="message-author">{m.role === 'ai' ? <><FiBookOpen aria-hidden="true" />CodeMentor</> : 'You'}</div><div className="message-content"><AnswerMarkdown text={m.text} assistant={m.role === 'ai'} /></div>{m.sources?.length > 0 && <details className="citations"><summary>{m.sources.length} referenced source{m.sources.length > 1 ? 's' : ''}</summary>{m.sources.map(s => <button type="button" className="citation-link" key={s} disabled={!!busy || !ready} onClick={() => draftFileQuestion(s)}><FiFileText aria-hidden="true" />{s}</button>)}</details>}{m.role === 'ai' && <button className="text-button" disabled={notes.some(n => n.text === m.text)} onClick={() => setNotes(old => [...old, { id: crypto.randomUUID(), text: m.text }])}><FiPlus aria-hidden="true" />{notes.some(n => n.text === m.text) ? 'Saved to notes' : 'Save to note'}</button>}</article>)}
           {busy === 'chat' && <div role="status" className="thinking"><span className="spinner" />Reading your sources…</div>}
         </div>
@@ -201,7 +267,7 @@ export default function App() {
           <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
       </section>
 
-      <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-label="Studio"><div className="panel-heading"><h2>Studio</h2></div><div className="studio-content"><p className="studio-intro">See your project from a new angle.</p><div className="studio-grid">{tools.map(t => <button key={t.title} className={`studio-tool ${t.tone}`} disabled={!ready || !!busy} onClick={() => ask(t.prompt)}><t.icon aria-hidden="true" /><strong>{t.title}</strong><span>{t.subtitle}</span></button>)}</div>{!ready && <button className="outline-button full studio-next" onClick={goToSources}>{files.length ? 'Go to sources to index' : 'Go to sources to add a project'}</button>}<div className="notes-heading"><h3>Saved notes <span>{notes.length}</span></h3>{notes.length > 0 && <button className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}</div>{notes.length ? <div className="notes-list">{notes.map(n => <details className="saved-note" key={n.id}><summary><FiFileText aria-hidden="true" />{n.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65)}</summary><AnswerMarkdown text={n.text} /></details>)}</div> : <div className="notes-empty"><FiMessageSquare aria-hidden="true" /><h4>A space for your insights</h4><p>Save useful answers from your conversation. Find them here whenever you need them.</p></div>}</div><div className="studio-footer"><span className="tiny-mark"><FiCode aria-hidden="true" /></span><p>Less searching.<br /><strong>More understanding.</strong></p></div></aside>
+      <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-label="Studio"><div className="panel-heading"><h2>Studio</h2></div><div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}><p className="studio-intro">See your project from a new angle.</p><div className="studio-grid">{tools.map(t => <button key={t.title} className={`studio-tool ${t.tone}`} disabled={!ready || !!busy} onClick={() => ask(t.prompt)}><t.icon aria-hidden="true" /><strong>{t.title}</strong><span>{t.subtitle}</span></button>)}</div>{!ready && <button className="outline-button full studio-next" onClick={goToSources}>{files.length ? 'Go to sources to index' : 'Go to sources to add a project'}</button>}<div className="notes-heading"><h3>Saved notes <span>{notes.length}</span></h3>{notes.length > 0 && <button className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}</div>{notes.length ? <div className="notes-list">{notes.map(n => <details className="saved-note" key={n.id}><summary><FiFileText aria-hidden="true" />{n.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65)}</summary><AnswerMarkdown text={n.text} /></details>)}</div> : <div className="notes-empty"><FiMessageSquare aria-hidden="true" /><h4>A space for your insights</h4><p>Save useful answers from your conversation. Find them here whenever you need them.</p></div>}</div><div className="studio-footer"><span className="tiny-mark"><FiCode aria-hidden="true" /></span><p>Less searching.<br /><strong>More understanding.</strong></p></div></aside>
     </main>
 
     <dialog

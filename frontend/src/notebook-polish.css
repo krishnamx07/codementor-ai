@@ -144,3 +144,4 @@
 .indexing-wheel { display:inline-block; width:21px; height:21px; flex:none; border:3px solid #b6c9c2; border-top-color:#22574b; border-radius:50%; animation:indexing-turn .8s linear infinite; }
 @keyframes indexing-turn { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .indexing-wheel { animation:none; } }
+.notebook-restoring { margin: auto; color: var(--muted); font-size: 14px; }
