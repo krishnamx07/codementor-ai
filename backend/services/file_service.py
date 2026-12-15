@@ -3,11 +3,11 @@ import stat
 import shutil
 import zipfile
 
-DATA_DIR = os.environ.get("CODEMENTOR_DATA_DIR")
-WORKSPACE_DIR = os.path.abspath(os.path.join(
-    DATA_DIR or os.path.join(os.path.dirname(__file__), ".."),
-    "workspace", "current_project",
-))
+from services.workspace import current_workspace
+
+
+def workspace_directory():
+    return current_workspace.get().directory / "source"
 
 IGNORE_DIRS = {
     "node_modules", ".git", "venv", "env", ".venv",
@@ -24,6 +24,8 @@ ALLOWED_EXTENSIONS = {
 }
 
 MAX_FILE_SIZE = 500000
+MAX_ARCHIVE_SIZE = 8 * 1024 * 1024
+MAX_EXTRACTED_SIZE = 24 * 1024 * 1024
 
 
 def remove_readonly(func, path, exc_info):
@@ -32,21 +34,25 @@ def remove_readonly(func, path, exc_info):
 
 
 def clear_workspace():
-    if os.path.exists(WORKSPACE_DIR):
-        shutil.rmtree(WORKSPACE_DIR, onerror=remove_readonly)
+    directory = workspace_directory()
+    if directory.exists():
+        shutil.rmtree(directory, onerror=remove_readonly)
 
-    os.makedirs(WORKSPACE_DIR, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True)
 
 
 def extract_zip(zip_path):
     with zipfile.ZipFile(zip_path, "r") as zip_file:
-        zip_file.extractall(WORKSPACE_DIR)
+        entries = zip_file.infolist()
+        if len(entries) > 4000 or sum(entry.file_size for entry in entries) > MAX_EXTRACTED_SIZE:
+            raise ValueError("The archive is too large after extraction.")
+        zip_file.extractall(workspace_directory())
 
 
 def is_allowed_file(file_path):
     ext = os.path.splitext(file_path)[1].lower()
 
-    if ext not in ALLOWED_EXTENSIONS:
+    if ext not in ALLOWED_EXTENSIONS or os.path.islink(file_path) or os.path.basename(file_path).startswith(".env"):
         return False
 
     try:
@@ -57,8 +63,9 @@ def is_allowed_file(file_path):
 
 def _get_files(include_content=False):
     files_data = []
+    directory = workspace_directory()
 
-    for root, dirs, files in os.walk(WORKSPACE_DIR):
+    for root, dirs, files in os.walk(directory):
         dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
 
         for file in files:
@@ -73,7 +80,7 @@ def _get_files(include_content=False):
             except:
                 continue
 
-            relative_path = os.path.relpath(full_path, WORKSPACE_DIR)
+            relative_path = os.path.relpath(full_path, directory)
             relative_path = relative_path.replace("\\", "/")
 
             if include_content:

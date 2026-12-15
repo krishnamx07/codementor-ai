@@ -1,7 +1,11 @@
 import re
-from git import Repo, GitCommandError
+import shutil
+import tempfile
+from urllib.error import URLError
+from urllib.request import urlopen
+import zipfile
 
-from services.file_service import WORKSPACE_DIR, clear_workspace
+from services.file_service import MAX_ARCHIVE_SIZE, clear_workspace, extract_zip, workspace_directory
 
 
 def is_valid_github_url(url):
@@ -17,9 +21,26 @@ def clone_github_repo(repo_url):
             "Invalid GitHub URL. Use this format: https://github.com/user/repo"
         )
 
-    clear_workspace()
-
+    repository = repo_url.removeprefix("https://github.com/").rstrip("/").removesuffix(".git")
     try:
-        Repo.clone_from(repo_url, WORKSPACE_DIR, depth=1)
-    except GitCommandError as e:
-        raise ValueError(f"Failed to clone repository: {e}")
+        with tempfile.TemporaryFile() as archive, urlopen(
+            f"https://codeload.github.com/{repository}/zip/HEAD", timeout=15
+        ) as response:
+            size = 0
+            while chunk := response.read(65536):
+                size += len(chunk)
+                if size > MAX_ARCHIVE_SIZE:
+                    raise ValueError("This repository archive exceeds 8 MB. Upload a smaller source ZIP.")
+                archive.write(chunk)
+            archive.seek(0)
+            clear_workspace()
+            extract_zip(archive)
+    except (URLError, TimeoutError, zipfile.BadZipFile):
+        raise ValueError("Unable to download the public GitHub repository.") from None
+
+    directory = workspace_directory()
+    entries = list(directory.iterdir())
+    if len(entries) == 1 and entries[0].is_dir():
+        for item in entries[0].iterdir():
+            shutil.move(item, directory / item.name)
+        entries[0].rmdir()

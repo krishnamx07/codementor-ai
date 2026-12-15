@@ -4,8 +4,3 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /api/health
-    envVars:
-      - key: CODEMENTOR_PASSWORD
-        generateValue: true
-      - key: GROQ_API_KEY
-        sync: false

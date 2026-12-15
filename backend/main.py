@@ -2,12 +2,14 @@ import os
 import shutil
 import tempfile
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Header, HTTPException
+from groq import AuthenticationError, RateLimitError
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
 from services.file_service import (
+    MAX_ARCHIVE_SIZE,
     clear_workspace,
     extract_zip,
     read_project_files,
@@ -54,8 +56,11 @@ def health_check():
 @app.post("/api/upload-zip")
 async def upload_zip(file: UploadFile = File(...)):
 
-    if not file.filename.lower().endswith(".zip"):
+    if not (file.filename or "").lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only .zip files are allowed")
+
+    if file.size is None or file.size > MAX_ARCHIVE_SIZE:
+        raise HTTPException(status_code=413, detail="ZIP files must be 8 MB or smaller.")
 
     clear_vector_store()
     clear_workspace()
@@ -92,8 +97,8 @@ async def upload_zip(file: UploadFile = File(...)):
 def import_github(request: GithubImportRequest):
    
     try:
-        clone_github_repo(request.repo_url)
         clear_vector_store()
+        clone_github_repo(request.repo_url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -150,10 +155,15 @@ def index_project():
 
 
 @app.post("/api/chat")
-def chat(request: ChatRequest):
+def chat(request: ChatRequest, x_groq_key: str = Header(default="")):
     
     if not request.question or not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty")
+
+    if len(request.question) > 8000:
+        raise HTTPException(status_code=400, detail="Use a question shorter than 8,000 characters.")
+    if not x_groq_key.startswith("gsk_") or len(x_groq_key) > 200:
+        raise HTTPException(status_code=400, detail="Enter your Groq API key in Chat to send a question.")
 
     if not is_project_indexed():
         raise HTTPException(
@@ -162,11 +172,13 @@ def chat(request: ChatRequest):
         )
 
     try:
-        result = ask_question(request.question.strip())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Chat failed: {str(e)}")
+        result = ask_question(request.question.strip(), x_groq_key)
+    except AuthenticationError:
+        raise HTTPException(status_code=401, detail="Groq rejected this key. Check or replace it.") from None
+    except RateLimitError:
+        raise HTTPException(status_code=429, detail="Your Groq quota is temporarily exhausted.") from None
+    except Exception:
+        raise HTTPException(status_code=502, detail="Could not complete the request to Groq. Try again.") from None
 
     return {
         "status": "success",

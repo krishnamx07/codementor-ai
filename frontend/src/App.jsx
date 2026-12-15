@@ -25,6 +25,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [indexError, setIndexError] = useState('');
   const [question, setQuestion] = useState('');
+  const [groqKey, setGroqKey] = useState('');
+  const keyInput = useRef(null);
   const [messages, setMessages] = useState([]);
   const [notes, setNotes] = useState([]);
   const [tab, setTab] = useState('chat');
@@ -131,10 +133,17 @@ export default function App() {
   }
   async function ask(text = question) {
     const value = text.trim(); if (!value || busy || !ready) return;
+    if (!groqKey.trim()) {
+      setTab('chat');
+      setQuestion(value);
+      setError('Enter your Groq API key to send this question.');
+      requestAnimationFrame(() => keyInput.current?.focus());
+      return;
+    }
     setQuestion(''); setError(''); setTab('chat'); setMessages(old => [...old, { role: 'user', text: value }]); setBusy('chat');
     try {
       const request = isArchitectureQuestion(value) ? value + '\n\n' + architectureGuidance : value;
-      const { data } = await api.post('/api/chat', { question: request });
+      const { data } = await api.post('/api/chat', { question: request }, { headers: { 'X-Groq-Key': groqKey.trim() } });
       pendingAnswerScroll.current = true;
       setMessages(old => [...old, { role: 'ai', text: data.answer, sources: data.sources }]);
     }
@@ -185,7 +194,17 @@ export default function App() {
           {busy === 'chat' && <div role="status" className="thinking"><span className="spinner" />Reading your sources…</div>}
         </div>
         {error && !modal && <div className="error-banner" role="alert">{error}</div>}
-        <div className="composer-area"><form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
+        <div className="composer-area">
+          {ready && (
+            <div className="workspace-key">
+              <label htmlFor="workspace-groq-key">Your Groq API key</label>
+              <input id="workspace-groq-key" ref={keyInput} type="password" autoComplete="off"
+                placeholder="Paste your Groq key" value={groqKey}
+                onChange={event => setGroqKey(event.target.value)} maxLength={200} />
+              <small>Kept in this tab until you reload. Chat uses your own Groq quota.</small>
+            </div>
+          )}
+          <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
       </section>
 
       <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-label="Studio"><div className="panel-heading"><h2>Studio</h2></div><div className="studio-content"><p className="studio-intro">See your project from a new angle.</p><div className="studio-grid">{tools.map(t => <button key={t.title} className={`studio-tool ${t.tone}`} disabled={!ready || !!busy} onClick={() => ask(t.prompt)}><t.icon aria-hidden="true" /><strong>{t.title}</strong><span>{t.subtitle}</span></button>)}</div>{!ready && <button className="outline-button full studio-next" onClick={goToSources}>{files.length ? 'Go to sources to index' : 'Go to sources to add a project'}</button>}<div className="notes-heading"><h3>Saved notes <span>{notes.length}</span></h3>{notes.length > 0 && <button className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}</div>{notes.length ? <div className="notes-list">{notes.map(n => <details className="saved-note" key={n.id}><summary><FiFileText aria-hidden="true" />{n.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65)}</summary><AnswerMarkdown text={n.text} /></details>)}</div> : <div className="notes-empty"><FiMessageSquare aria-hidden="true" /><h4>A space for your insights</h4><p>Save useful answers from your conversation. Find them here whenever you need them.</p></div>}</div><div className="studio-footer"><span className="tiny-mark"><FiCode aria-hidden="true" /></span><p>Less searching.<br /><strong>More understanding.</strong></p></div></aside>

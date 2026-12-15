@@ -6,16 +6,19 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 
-from services.file_service import DATA_DIR, read_project_files_with_content
+from services.file_service import read_project_files_with_content
+from services.workspace import current_workspace
 
-INDEX = Path(DATA_DIR or Path(__file__).resolve().parents[1]) / "semantic-index.sqlite3"
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
 MAX_CHUNKS = 3000
+
+
+def index_path():
+    return current_workspace.get().directory / "semantic-index.sqlite3"
 
 
 @dataclass
@@ -36,7 +39,7 @@ def get_embeddings():
 
 
 def clear_vector_store():
-    INDEX.unlink(missing_ok=True)
+    index_path().unlink(missing_ok=True)
 
 
 def build_vector_store():
@@ -57,8 +60,9 @@ def build_vector_store():
         raise ValueError("No source files are available to index.")
 
     model = get_embeddings()
-    INDEX.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(INDEX)) as db, db:
+    index = index_path()
+    index.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(index)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS chunks (source TEXT, content TEXT, vector BLOB)")
         db.execute("DELETE FROM chunks")
         vectors = model.embed((text for _, text in passages), batch_size=4)
@@ -70,9 +74,10 @@ def build_vector_store():
 
 
 def is_project_indexed():
-    if not INDEX.is_file():
+    index = index_path()
+    if not index.is_file():
         return False
-    with closing(sqlite3.connect(INDEX)) as db:
+    with closing(sqlite3.connect(index)) as db:
         table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks'").fetchone()
         return bool(table and db.execute("SELECT 1 FROM chunks LIMIT 1").fetchone())
 
@@ -80,7 +85,7 @@ def is_project_indexed():
 def search_relevant_chunks(query, k=4):
     model = get_embeddings()
     vector = np.asarray(next(model.query_embed(query)), dtype=np.float32)
-    with closing(sqlite3.connect(INDEX)) as db:
+    with closing(sqlite3.connect(index_path())) as db:
         cursor = db.execute("SELECT source, content, vector FROM chunks")
         ranked = heapq.nlargest(k, cursor, key=lambda row: float(
             np.dot(vector, np.frombuffer(row[2], dtype=np.float32))

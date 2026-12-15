@@ -1,7 +1,7 @@
-# Free CodeMentor deployment on Render
+# Free CodeMentor deployment
 
-This build uses Render's Free web service plan with no paid disk. It serves React and FastAPI on one HTTPS URL. A small ONNX model performs semantic search locally and SQLite stores the index while the instance is active. Use this deployment as a private notebook for one owner.
+CodeMentor creates a separate temporary workspace for each browser. The workspace cookie isolates uploads, semantic indexes, and chat history. A different browser or private window starts fresh. The free instance clears workspaces when it sleeps, restarts, or redeploys. The app also releases browser workspaces after an hour of inactivity.
 
-Connect a private Git repository containing this package in Render and create a Blueprint. Review the plan before applying: it should display Free and list no disk. When prompted, enter a Groq API key in the dashboard's secret field named GROQ_API_KEY. Use a key from a free Groq account and stay within its limits. Render generates CODEMENTOR_PASSWORD. Retrieve it from the Environment page and sign in with the username codementor.
+Upload a ZIP or import a public GitHub repository up to 8 MB compressed, then index it. To send a question, enter your own Groq API key in Chat. The page holds it in memory for the current tab and sends it over HTTPS with each question. No shared Groq key is needed in Render.
 
-Try a small ZIP or public GitHub repository, index it, and ask a question. Indexing is limited to 3,000 excerpts on this build. The Free instance sleeps after 15 idle minutes. Sleep, restarts and redeploys clear the uploaded project, index, and server chat. Keep a local ZIP if you want to reload it. Export any notes you need to keep.
+The Render Blueprint uses the Free web-service plan with no paid disk. Deploy from a private Git repository containing these files.

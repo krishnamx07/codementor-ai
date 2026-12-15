@@ -2,25 +2,12 @@ import os
 from groq import Groq
 from services.file_service import read_project_files_with_content
 from services.rag_free import search_relevant_chunks
+from services.workspace import current_workspace
 
 MODEL_NAME = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
-chat_history = []
-llm = None
-
-
-def get_llm():
-    global llm
-
-    if llm:
-        return llm
-
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        raise ValueError("GROQ_API_KEY not found.")
-
-    llm = Groq(api_key=api_key)
-    return llm
+def get_llm(api_key):
+    return Groq(api_key=api_key, timeout=30, max_retries=0)
 
 
 ARCHITECTURE_MARKER = "\n\nShow the high-level architecture supported by the retrieved code."
@@ -56,7 +43,8 @@ def architecture_sources(question):
     return overview_snippets + list(snippets)
 
 
-def ask_question(question):
+def ask_question(question, api_key):
+    chat_history = current_workspace.get().history
     request, marker, _ = question.partition(ARCHITECTURE_MARKER)
     snippets = architecture_sources(request) if marker else [
         (chunk.metadata.get("source", "Unknown File"), chunk.page_content)
@@ -101,11 +89,12 @@ Question:
 Answer:
 """
 
-    result = get_llm().chat.completions.create(
-        model=MODEL_NAME,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2,
-    )
+    with get_llm(api_key) as client:
+        result = client.chat.completions.create(
+            model=MODEL_NAME,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+        )
     answer = result.choices[0].message.content or ""
 
     chat_history.extend([
@@ -122,8 +111,8 @@ Answer:
 
 
 def clear_conversation_history():
-    chat_history.clear()
+    current_workspace.get().history.clear()
 
 
 def get_conversation_history():
-    return chat_history
+    return current_workspace.get().history.copy()
