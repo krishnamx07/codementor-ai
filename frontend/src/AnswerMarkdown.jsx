@@ -9,7 +9,7 @@ export const architectureGuidance = [
   '{"components":[{"name":"Component","description":"Its role"}],"connections":[{"from":"Component","to":"Other component","label":"What flows between them"}]}',
   'Use 2–8 components when supported and exact component names in the connections.',
   'Use short labels, list only evidenced connections, then explain the main flow in Markdown with relevant file paths.',
-  'Also include a journey object with summary (one sentence explaining the benefit) and steps (3–6 ordered objects with component, title, and description).',
+  'Inside that same JSON object, add a top-level "journey" property with summary and steps (3–6 ordered objects with component, title, and description). Never emit a separate journey block or heading.',
   'Use exact component names for component, even if the same component appears twice. Use concrete action titles and one short sentence per step.',
   'Follow one real task from the person’s first action to the outcome they see. Describe what is sent, processed, stored, or returned where evidenced.',
   'Check the project overview and the implementation so major services are included. Use examples specific to the project.',
@@ -23,6 +23,17 @@ export function isArchitectureQuestion(question) {
 function parseArchitecture(text) {
   try {
     const data = JSON.parse(text);
+    if (Array.isArray(data?.steps) || Array.isArray(data?.journey?.steps) && !Array.isArray(data.components)) {
+      const journey = data.journey || data;
+      const steps = journey.steps.filter(step =>
+        [step?.component, step?.title, step?.description].every(value => typeof value === 'string' && value.trim())
+      ).slice(0, 6);
+      return steps.length ? {
+        components: [],
+        connections: [],
+        journey: { summary: typeof journey.summary === 'string' ? journey.summary : '', steps },
+      } : null;
+    }
     if (!Array.isArray(data?.components) || !Array.isArray(data.connections)) return null;
     const clean = value => typeof value === 'string' ? value.trim() : '';
     const names = new Map();
@@ -54,7 +65,11 @@ function parseArchitecture(text) {
 }
 
 function looksLikeArchitecture(text) {
-  return /^\s*\{/.test(text) && /"components"\s*:/.test(text) && /"connections"\s*:/.test(text);
+  return /^\s*\{/.test(text) && (
+    /"components"\s*:/.test(text) && /"connections"\s*:/.test(text) ||
+    /"steps"\s*:/.test(text) && /"component"\s*:/.test(text) &&
+      (/"summary"\s*:/.test(text) || /"journey"\s*:/.test(text))
+  );
 }
 
 function leadingObjectEnd(text) {
@@ -79,6 +94,9 @@ function DiagramUnavailable() {
 }
 
 export default function AnswerMarkdown({ text, assistant = true }) {
+  if (assistant) {
+    text = text.replace(/^#{1,6}[ \t]+Journey object[ \t]*\r?\n(?=\s*(?:\x60{3}[^\n]*\n\s*)?\{\s*"(?:summary|steps|journey)"\s*:)/gim, '');
+  }
   if (assistant && looksLikeArchitecture(text)) {
     const end = leadingObjectEnd(text);
     const model = end && parseArchitecture(text.slice(0, end));
@@ -93,7 +111,7 @@ export default function AnswerMarkdown({ text, assistant = true }) {
       const code = node.children[0];
       const language = code?.properties?.className || [];
       const content = code?.children?.map(child => child.value || '').join('') || '';
-      const isArchitectureBlock = language.includes('language-architecture');
+      const isArchitectureBlock = language.some(value => /^language-(architecture|journey)$/i.test(value));
       if (assistant && (isArchitectureBlock || looksLikeArchitecture(content))) {
         const model = parseArchitecture(content);
         return model ? <ArchitectureFlow model={model} /> : <DiagramUnavailable />;

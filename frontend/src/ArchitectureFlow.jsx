@@ -136,7 +136,7 @@ export default function ArchitectureFlow({ model }) {
 
   return <figure className="architecture-map project-journey" aria-label="Project workflow">
     <figcaption>How it works</figcaption>
-    <p className="journey-summary">{model.journey.summary}</p>
+    {model.journey.summary && <p className="journey-summary">{model.journey.summary}</p>}
     <ol className="journey-steps" aria-label="Workflow steps">
       {model.journey.steps.map((step, index) => <li key={index}>
         <div className="journey-card">
@@ -147,9 +147,9 @@ export default function ArchitectureFlow({ model }) {
         {index < model.journey.steps.length - 1 && <span className="journey-arrow" aria-hidden="true" />}
       </li>)}
     </ol>
-    <details className="journey-connections">
+    {model.components.length > 0 && <details className="journey-connections">
       <summary>See all system connections</summary>
       <Connections model={model} />
-    </details>
+    </details>}
   </figure>;
 }
