@@ -94,3 +94,53 @@
 .workspace-key { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; margin-bottom: 8px; font-size: 12px; }
 .workspace-key input { min-height: 36px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--surface); }
 .workspace-key small { grid-column: 1 / -1; color: var(--muted); }
+
+.indexing-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(100px, 25%);
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.indexing-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.indexing-status [role="status"] { display: grid; gap: 2px; }
+.indexing-status strong { font-size: 13px; font-weight: 600; }
+.indexing-status [role="status"] > span { color: var(--muted); font-size: 12px; }
+.indexing-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+.indexing-track > span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: indexing-sweep 1.65s ease-in-out infinite;
+}
+@keyframes indexing-sweep {
+  from { transform: translateX(-105%); }
+  to { transform: translateX(270%); }
+}
+@media (max-width: 600px) {
+  .indexing-status { grid-template-columns: auto minmax(0, 1fr); }
+  .indexing-track { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .indexing-track > span { width: 100%; animation: none; opacity: .65; }
+}

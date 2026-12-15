@@ -168,6 +168,18 @@ export default function App() {
       <div className="header-right"><span className={`connection ${connected ? 'online' : ''}`} role="status"><i />{connected === null ? 'Connecting' : connected ? 'Connected' : 'Offline'}</span><span className="local-label">Hosted workspace</span></div>
     </header>
     <div className="notebook-bar"><div className="notebook-title"><FiBookOpen aria-hidden="true" /><h1>{title}</h1></div><span className="notebook-meta">{files.length ? `${files.length} source files` : ''}</span></div>
+    {busy === 'index' && (
+      <div className="indexing-status">
+        <span className="indexing-icon" aria-hidden="true"><FiLayers /></span>
+        <div role="status" aria-live="polite">
+          <strong>Indexing your sources…</strong>
+          <span>Preparing {files.length === 1 ? '1 file' : files.length + ' files'} for search and chat.</span>
+        </div>
+        <div className="indexing-track" role="progressbar" aria-label="Indexing sources">
+          <span aria-hidden="true" />
+        </div>
+      </div>
+    )}
     <nav className="mobile-tabs" aria-label="Workspace panels">{['sources', 'chat', 'studio'].map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>
     <main className="workspace">
       <aside className={`panel sources-panel ${tab === 'sources' ? 'mobile-active' : ''}`} aria-label="Sources">
