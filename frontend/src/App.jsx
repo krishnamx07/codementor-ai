@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api from './api/api';
+import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
 const tools = [
@@ -25,6 +26,11 @@ function writeNotebook(notebook) {
 export default function App() {
   const [connected, setConnected] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
+  const backupId = useRef(null);
+  const backupReady = useRef(false);
+  const recoveredHistory = useRef(false);
   const restoreView = useRef(null);
   const notebookState = useRef({});
   const scrollPositions = useRef({});
@@ -58,29 +64,66 @@ export default function App() {
     let cancelled = false;
     async function restoreNotebook() {
       try {
+        const saved = readNotebook();
         const [project, history] = await Promise.all([api.get('/api/files'), api.get('/api/chat/history')]);
         if (cancelled) return;
         setConnected(true);
-      const restored = project.data.files || [];
-      setFiles(restored);
-      if (restored.length) {
-        const saved = readNotebook();
-        const signature = JSON.stringify(restored);
-        const matching = saved.signature === signature;
-        setTitle(matching && saved.title ? saved.title : 'Project notebook');
-        setIndexed(project.data.indexed ?? (history.data.history.length > 0 || (matching && saved.indexed === true)));
-        if (matching) {
-          setTab(['sources', 'chat', 'studio'].includes(saved.tab) ? saved.tab : 'chat');
-          setFilter(saved.filter || '');
-          setQuestion(saved.question || '');
-          scrollPositions.current = { ...saved.positions };
-          restoreView.current = scrollPositions.current;
+        let restored = project.data.files || [];
+        let serverIndexed = project.data.indexed;
+        let recovered = false;
+        let recoveryError = '';
+
+        if (!restored.length && saved.backupId) {
+          try {
+            const archive = await readBackup(saved.backupId);
+            if (cancelled) return;
+            if (archive) {
+              setRecovering(true);
+              const body = new FormData();
+              body.append('file', archive, 'notebook.zip');
+              const upload = await api.post('/api/upload-zip', body);
+              restored = upload.data.files;
+              recovered = true;
+              serverIndexed = false;
+              if (saved.indexed) {
+                await api.post('/api/index-project');
+                serverIndexed = true;
+              }
+            }
+          } catch (err) {
+            recoveryError = err.response?.data?.detail || 'Could not restore the browser backup.';
+          }
         }
-        setMessages((history.data.history || []).map(message => message.role === 'user'
-          ? { ...message, text: message.text.split('\n\n' + architectureGuidance.split('\n')[0])[0] }
-          : message));
-        setNotes(matching ? saved.notes || [] : []);
-      }
+        if (cancelled) return;
+        setRecovering(false);
+        setFiles(restored);
+        setBackupNotice(recoveryError);
+        if (restored.length) {
+          const signature = JSON.stringify(restored);
+          const matching = recovered || saved.signature === signature;
+          setTitle(matching && saved.title ? saved.title : 'Project notebook');
+          setIndexed(serverIndexed ?? (history.data.history.length > 0 || (matching && saved.indexed === true)));
+          if (matching) {
+            backupId.current = saved.backupId || null;
+            backupReady.current = !!saved.backupId;
+            recoveredHistory.current = recovered || saved.recoveredHistory === true;
+            setTab(['sources', 'chat', 'studio'].includes(saved.tab) ? saved.tab : 'chat');
+            setFilter(saved.filter || '');
+            setQuestion(saved.question || '');
+            scrollPositions.current = { ...saved.positions };
+            restoreView.current = scrollPositions.current;
+          }
+          const serverMessages = (history.data.history || []).map(message => message.role === 'user'
+            ? { ...message, text: message.text.split('\n\n' + architectureGuidance.split('\n')[0])[0] }
+            : message);
+          const cached = matching && Array.isArray(saved.messages) ? saved.messages : [];
+          const tail = serverMessages.at(-1);
+          const lastCached = cached.at(-1);
+          const keepCached = recoveredHistory.current ||
+            (tail && lastCached?.text === tail.text && lastCached.role === tail.role && cached.length >= serverMessages.length);
+          setMessages(keepCached ? cached : serverMessages);
+          setNotes(matching ? saved.notes || [] : []);
+        }
       } catch {
         if (!cancelled) setConnected(false);
       } finally {
@@ -93,9 +136,35 @@ export default function App() {
 
   useLayoutEffect(() => {
     if (!hydrated || !files.length) return;
-    notebookState.current = { signature: JSON.stringify(files), title, indexed, notes, tab, filter, question };
+    notebookState.current = {
+      signature: JSON.stringify(files), title, indexed, notes, tab, filter, question, messages,
+      backupId: backupReady.current ? backupId.current : null,
+      recoveredHistory: recoveredHistory.current,
+    };
     writeNotebook({ ...notebookState.current, positions: scrollPositions.current });
-  }, [hydrated, files, title, indexed, notes, tab, filter, question]);
+  }, [hydrated, files, title, indexed, notes, tab, filter, question, messages]);
+
+  useEffect(() => {
+    if (!hydrated || !files.length || backupReady.current) return;
+    let cancelled = false;
+    const id = backupId.current || crypto.randomUUID();
+    backupId.current = id;
+    async function saveSources() {
+      try {
+        const { data } = await api.get('/api/project-backup', { responseType: 'blob' });
+        if (cancelled) return;
+        await writeBackup(id, data);
+        if (cancelled) return;
+        backupReady.current = true;
+        notebookState.current.backupId = id;
+        writeNotebook({ ...notebookState.current, positions: scrollPositions.current });
+      } catch {
+        if (!cancelled) setBackupNotice('This browser could not save a project backup. Keep a copy of your sources.');
+      }
+    }
+    saveSources();
+    return () => { cancelled = true; };
+  }, [hydrated, files]);
 
   function rememberScroll(name, event) {
     if (!notebookState.current.signature) return;
@@ -179,6 +248,11 @@ export default function App() {
       let response;
       if (method === 'zip') { const data = new FormData(); data.append('file', zip); response = await api.post('/api/upload-zip', data); }
       else response = await api.post('/api/import-github', { repo_url: url.trim() });
+      if (backupId.current) removeBackup(backupId.current).catch(() => {});
+      backupId.current = null;
+      backupReady.current = false;
+      recoveredHistory.current = false;
+      setBackupNotice('');
       scrollPositions.current = {};
       setQuestion('');
       setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
@@ -208,7 +282,7 @@ export default function App() {
   async function clearChat() {
     setBusy('clear');
     setError('');
-    try { await api.post('/api/chat/clear'); setMessages([]); }
+    try { await api.post('/api/chat/clear'); recoveredHistory.current = false; setMessages([]); }
     catch { setError('Could not clear the conversation. Please try again.'); }
     finally { setBusy(''); }
   }
@@ -216,7 +290,7 @@ export default function App() {
     const blob = new Blob([notes.map(n => n.text).join('\n\n---\n\n')], { type: 'text/markdown' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${title}-notes.md`; link.click(); URL.revokeObjectURL(link.href);
   }
-  if (!hydrated) return <div className="app-shell"><p role="status" className="notebook-restoring">Restoring your notebook…</p></div>;
+  if (!hydrated) return <div className="app-shell"><p role="status" className="notebook-restoring">{recovering ? 'Rebuilding your notebook from this browser’s backup…' : 'Restoring your notebook…'}</p></div>;
 
   return <div className="app-shell">
     <a className="skip-link" href="#chat" onClick={() => setTab('chat')}>Skip to chat</a>
@@ -237,6 +311,7 @@ export default function App() {
         </div>
       </div>
     )}
+    {backupNotice && <p className="error-banner" role="status">{backupNotice}</p>}
     <nav className="mobile-tabs" aria-label="Workspace panels">{['sources', 'chat', 'studio'].map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>
     <main className="workspace">
       <aside className={`panel sources-panel ${tab === 'sources' ? 'mobile-active' : ''}`} aria-label="Sources">

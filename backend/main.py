@@ -1,11 +1,14 @@
 import os
+import io
 import shutil
 import tempfile
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from groq import AuthenticationError, RateLimitError
 from services.workspace import reserve_chat_request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
@@ -14,6 +17,7 @@ from services.file_service import (
     clear_workspace,
     extract_zip,
     read_project_files,
+    workspace_directory,
 )
 from services.github_service import clone_github_repo
 from services.rag_free import build_vector_store, clear_vector_store, is_project_indexed
@@ -131,6 +135,21 @@ def list_current_files():
         "files": files_info,
         "indexed": bool(files_info) and is_project_indexed(),
     }
+
+
+@app.get("/api/project-backup")
+def project_backup():
+    files = read_project_files()
+    if not files:
+        raise HTTPException(status_code=404, detail="No project to back up.")
+    archive = io.BytesIO()
+    with ZipFile(archive, "w", ZIP_DEFLATED) as bundle:
+        for file in files:
+            path = file["path"]
+            bundle.write(workspace_directory() / path, path)
+    if archive.tell() > MAX_ARCHIVE_SIZE:
+        raise HTTPException(status_code=413, detail="Project is too large for browser backup.")
+    return Response(archive.getvalue(), media_type="application/zip")
 
 
 @app.post("/api/index-project")
