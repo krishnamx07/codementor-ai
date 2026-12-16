@@ -1,12 +1,13 @@
 ﻿:root {
   --ink:#191e38;
   --muted:#59617b;
-  --line:#dfe2ef;
-  --soft:#f0f2ff;
+  --surface:#f8fbff;
+  --line:#d4e1f5;
+  --soft:#ebf3ff;
   --midnight:#171d3b;
   --accent:#414eb7;
   --amber:#ffcb72;
-  background:#f2f4fb;
+  background:#e8f1ff;
   color:var(--ink);
   font-family:Inter,"Segoe UI",system-ui,sans-serif;
 }
@@ -57,7 +58,7 @@
 .file-icon:is([data-ext=css],[data-ext=scss],[data-ext=py]) { background:#efe8fe; color:#663f9b; }
 .file-icon:is([data-ext=md],[data-ext=sql]) { background:#e1f2ff; color:#205580; }
 .file-icon:is([data-ext=html],[data-ext=java]) { background:#ffebe2; color:#a64422; }
-.chat-welcome { container-type:inline-size; padding:26px 16px; background:radial-gradient(ellipse at top,#e6eaff,transparent 63%); }
+.chat-welcome { container-type:inline-size; padding:26px 16px; background:radial-gradient(ellipse at top,#d5e6ff,transparent 76%); }
 .chat-welcome h2 { font:normal clamp(32px,8cqi,59px)/1.04 Georgia,serif; letter-spacing:-.045em; text-wrap:balance; margin:14px 0; }
 .chat-welcome h2 em { color:var(--accent); }
 .chat-welcome>p { font-size:15px; line-height:1.6; max-width:410px; text-wrap:pretty; }
@@ -148,6 +149,12 @@
 @media (max-width:335px) {
   .topbar .brand { font-size:16px; }
 }
+
+[data-theme=light] .panel-heading { background:#f1f6ff; }
+[data-theme=light] .source-search { background:#edf4ff; }
+[data-theme=light] .composer { background:#f0f6ff; border-color:#c1d5f1; box-shadow:0 4px 18px #2955910d; }
+[data-theme=light] :is(.composer,.source-search):focus-within { background:white; border-color:var(--accent); }
+[data-theme=light] .message.user .message-content { background:#e1edff; }
 
 :root[data-theme=dark] {
   --ink:#f5f3ef;
