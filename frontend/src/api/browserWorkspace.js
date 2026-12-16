@@ -1,4 +1,5 @@
 import { readGitHub, readZip, sourceBackup } from './projectSources.js';
+import { projectContext, projectIntent } from './projectContext.js';
 const stopWords = new Set('the a an is are was in of to and or for on it this me please what how does with from show project code explain'.split(' '));
 
 function terms(text) {
@@ -113,13 +114,15 @@ export function createBrowserWorkspace(remote) {
         if (path === '/api/chat') {
           if (!index) throw new Error('Index your sources before sending a question.');
           const [question, guidance] = body.question.split('\n\nShow the high-level architecture', 2);
-          const chunks = search(index, question, 5);
+          const intent = guidance === undefined ? projectIntent(question) : null;
+          const chunks = search(index, question, intent ? 24 : 5);
           if (guidance !== undefined) {
             chunks.push(...search(index, 'entry point workflow frontend backend database services model data flow pipeline ingestion', 6));
             const overview = files.find(file => /^readme\./i.test(file.path));
             if (overview) chunks.unshift({ path: overview.path, text: overview.content.slice(0, 4500) });
           }
-          const context = [...new Map(chunks.map(({ path, text }) => [path + '\n' + text, { path, text }])).values()];
+          const context = intent ? projectContext(files, intent, chunks)
+            : [...new Map(chunks.map(({ path, text }) => [path + '\n' + text, { path, text }])).values()];
           const previous = (body.history ?? history).slice(-6).map(({ role, text }) => ({ role, text: text.slice(0, 2200) }));
           const response = await remote.post('/api/answer', { question: body.question, context, history: previous });
           history = [...previous, { role: 'user', text: question }, { role: 'ai', text: response.data.answer, sources: response.data.sources }];
