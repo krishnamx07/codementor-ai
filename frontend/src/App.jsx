@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api, { browserWorkspace, openWorkspace } from './api/api';
+import { MAX_SOURCE_MIB } from './api/projectSources';
 import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
@@ -391,7 +392,7 @@ export default function App() {
               <FiUpload aria-hidden="true" />
               <div className="source-drop-text">
                 <strong>{zip ? zip.name : 'Drop your ZIP archive here'}</strong>
-                <span id="source-field-hint">{zip ? 'ZIP archive selected' : browserWorkspace ? 'Up to 24 MB of readable source. Media and build folders are skipped.' : 'Use a .zip file containing your project’s source code.'}</span>
+                <span id="source-field-hint">{zip ? 'ZIP archive selected' : browserWorkspace ? `Up to ${MAX_SOURCE_MIB} MiB of readable source. Media and build folders are skipped.` : 'Use a .zip file containing your project’s source code.'}</span>
               </div>
               <input className="sr-only" id="source-zip" type="file" accept=".zip" disabled={!!busy}
                 aria-invalid={!!error} aria-describedby={error ? 'source-field-hint source-error' : 'source-field-hint'}

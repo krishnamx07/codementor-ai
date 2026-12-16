@@ -1,4 +1,5 @@
-const MAX_SOURCE_BYTES = 24 * 1024 * 1024;
+export const MAX_SOURCE_MIB = 64;
+const MAX_SOURCE_BYTES = MAX_SOURCE_MIB * 1024 * 1024;
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_SOURCE_FILES = 10000;
 const MAX_ZIP_ENTRIES = 100000;
@@ -16,7 +17,7 @@ function eligible(path, size) {
 
 function checkSourceBudget(count, size) {
   if (count > MAX_SOURCE_FILES || size > MAX_SOURCE_BYTES) {
-    throw new Error('This project exceeds 10,000 source files or 24 MB of readable source. Import a smaller project.');
+    throw new Error(`This project exceeds 10,000 source files or ${MAX_SOURCE_MIB} MiB of readable source. Import a smaller project.`);
   }
 }
 

@@ -8,35 +8,56 @@ function terms(text) {
 
 async function buildIndex(files) {
   const chunks = [];
-  const frequency = new Map();
+  const postings = new Map();
+  const overviewChunks = [];
   let sliceStart = performance.now();
   for (const { path, content } of files) {
-    if (performance.now() - sliceStart >= 24) {
-      await new Promise(resolve => setTimeout(resolve, 0));
-      sliceStart = performance.now();
-    }
     const pathTerms = new Set(terms(path));
+    const overview = /(^|\/)readme\./i.test(path);
     for (let start = 0; start < content.length; start += 800) {
+      if (performance.now() - sliceStart >= 24) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        sliceStart = performance.now();
+      }
       const text = content.slice(start, start + 1000).trim();
       if (!text) continue;
+      const chunkId = chunks.length;
       const words = new Set([...pathTerms, ...terms(text)]);
-      for (const word of words) frequency.set(word, (frequency.get(word) || 0) + 1);
-      chunks.push({ path, text, pathTerms, words });
+      for (const word of words) {
+        const matches = postings.get(word);
+        if (matches === undefined) postings.set(word, chunkId);
+        else if (typeof matches === 'number') postings.set(word, [matches, chunkId]);
+        else matches.push(chunkId);
+      }
+      chunks.push({ path, text, pathTerms });
+      if (overview) overviewChunks.push(chunkId);
       if (start + 1000 >= content.length) break;
     }
   }
   if (!chunks.length) throw new Error('No source files are available to index.');
-  return { chunks, frequency };
+  return { chunks, postings, overviewChunks };
 }
 
-function search({ chunks, frequency }, question, count) {
+function search({ chunks, postings, overviewChunks }, question, count) {
   const query = [...new Set(terms(question))];
-  return chunks.map(chunk => ({
-    chunk,
-    score: query.reduce((score, term) => score + (chunk.words.has(term)
-      ? (chunk.pathTerms.has(term) ? 2 : 1) * Math.log1p(chunks.length / frequency.get(term))
-      : 0), /(^|\/)readme\./i.test(chunk.path) ? 0.15 : 0),
-  })).sort((a, b) => b.score - a.score).slice(0, count).map(({ chunk }) => chunk);
+  const scores = new Float64Array(chunks.length);
+  for (const chunkId of overviewChunks) scores[chunkId] = 0.15;
+  for (const term of query) {
+    const matches = postings.get(term);
+    if (matches === undefined) continue;
+    const ids = typeof matches === 'number' ? [matches] : matches;
+    const weight = Math.log1p(chunks.length / ids.length);
+    for (const chunkId of ids) scores[chunkId] += weight * (chunks[chunkId].pathTerms.has(term) ? 2 : 1);
+  }
+  const best = [];
+  for (let chunkId = 0; chunkId < chunks.length; chunkId += 1) {
+    const score = scores[chunkId];
+    if (best.length === count && score <= scores[best.at(-1)]) continue;
+    const position = best.findIndex(id => score > scores[id]);
+    best.splice(position < 0 ? best.length : position, 0, chunkId);
+    if (best.length > count) best.pop();
+  }
+  return best.map(chunkId => chunks[chunkId]);
 }
 
 export function createBrowserWorkspace(remote) {
