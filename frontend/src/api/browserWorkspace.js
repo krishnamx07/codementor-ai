@@ -6,11 +6,14 @@ function terms(text) {
     .filter(term => term.length > 1 && !stopWords.has(term));
 }
 
-async function buildIndex(files) {
+async function buildIndex(files, onProgress) {
   const chunks = [];
   const postings = new Map();
   const overviewChunks = [];
   let sliceStart = performance.now();
+  let lastUpdate = sliceStart;
+  let completed = 0;
+  onProgress?.({ completed, total: files.length });
   for (const { path, content } of files) {
     const pathTerms = new Set(terms(path));
     const overview = /(^|\/)readme\./i.test(path);
@@ -32,6 +35,12 @@ async function buildIndex(files) {
       chunks.push({ path, text, pathTerms });
       if (overview) overviewChunks.push(chunkId);
       if (start + 1000 >= content.length) break;
+    }
+    completed += 1;
+    const now = performance.now();
+    if (now - lastUpdate >= 150 || completed === files.length) {
+      lastUpdate = now;
+      onProgress?.({ completed, total: files.length });
     }
   }
   if (!chunks.length) throw new Error('No source files are available to index.');
@@ -92,7 +101,7 @@ export function createBrowserWorkspace(remote) {
         }
         if (path === '/api/index-project') {
           await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-          index = await buildIndex(files);
+          index = await buildIndex(files, onProgress);
           history = [];
           return { data: {} };
         }

@@ -47,6 +47,7 @@ export default function App() {
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState('');
   const [importStatus, setImportStatus] = useState('');
+  const [indexProgress, setIndexProgress] = useState(null);
   const importRequest = useRef(null);
   const [error, setError] = useState('');
   const [indexError, setIndexError] = useState('');
@@ -267,6 +268,7 @@ export default function App() {
       setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
       setTitle(method === 'zip' ? zip.name.replace(/\.zip$/i, '') : url.trim().replace(/\/$/, '').split('/').pop().replace(/\.git$/, ''));
       setModal(false); setTab('sources');
+      if (method === 'github') await indexProject();
     } catch (err) {
       if (!request.signal.aborted) setError(err.response?.data?.detail || 'Could not add this project. Check your connection and try again.');
     } finally {
@@ -277,9 +279,13 @@ export default function App() {
   }
   async function indexProject() {
     setBusy('index'); setIndexError('');
-    try { await api.post('/api/index-project'); setIndexed(true); setMessages([]); setTab('chat'); }
+    setIndexProgress(null);
+    try {
+      await api.post('/api/index-project', undefined, browserWorkspace ? { onProgress: setIndexProgress } : undefined);
+      setIndexed(true); setMessages([]); setTab('chat');
+    }
     catch (err) { setIndexError(err.response?.data?.detail || 'Indexing failed. Please try again.'); setTab('sources'); }
-    finally { setBusy(''); }
+    finally { setIndexProgress(null); setBusy(''); }
   }
   async function ask(text = question) {
     const value = text.trim(); if (!value || busy || !ready) return;
@@ -342,12 +348,20 @@ export default function App() {
         <div className="source-actions"><button ref={files.length && !indexed ? undefined : sourceAction} className="outline-button full" onClick={() => { setError(''); setModal(true); }} disabled={!!busy}><FiPlus aria-hidden="true" /> Add sources</button></div>
         {files.length ? <>
           <div className="source-search"><FiSearch aria-hidden="true" /><input aria-label="Search source files" placeholder="Search sources" value={filter} onChange={e => setFilter(e.target.value)} /></div>
-          <div className="source-caption"><span>{files.length} source files</span><span>{indexed ? 'Indexed' : 'Not indexed'}</span></div>
+          <div className="source-caption"><span>{files.length} source files</span><span>{indexed ? 'Indexed' : busy === 'index' ? 'Indexing…' : 'Not indexed'}</span></div>
           <div className="file-list" ref={sourceScroll} onScroll={event => rememberScroll('sources', event)}>{files.filter(f => f.path.toLowerCase().includes(filter.toLowerCase())).map(file => <button type="button" className="file-row" key={file.path} title={file.path} disabled={!!busy} aria-label={'Ask about ' + file.path} onClick={() => draftFileQuestion(file.path)}><span className="file-icon"><FiFileText aria-hidden="true" /></span><span className="file-name"><strong>{file.path.split('/').pop()}</strong><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Project root'}</small></span><span className="line-count">{file.lines} ln</span></button>)}{!files.some(f => f.path.toLowerCase().includes(filter.toLowerCase())) && <p className="muted empty-search">No matching source files.</p>}</div>
-          <div className="index-area"><p><FiLayers aria-hidden="true" />{indexed ? 'Sources are ready for your questions.' : 'Index your sources to start exploring.'}</p>{indexed
+          <div className="index-area"><p><FiLayers aria-hidden="true" />{indexed ? 'Sources are ready for your questions.' : busy === 'index' ? 'Preparing sources for chat.' : 'Index your sources to start exploring.'}</p>{indexed
       ? <span className="indexed-status"><FiCheck aria-hidden="true" /> Project indexed</span>
+      : busy === 'index' ? <div className="index-progress">
+          <div className="index-progress-label">
+            <span><span className="indexing-wheel" aria-hidden="true" /> Indexing project</span>
+            {indexProgress && <span>{Math.floor(indexProgress.completed / indexProgress.total * 100)}%</span>}
+          </div>
+          <progress aria-label="Source indexing progress" max={indexProgress?.total ?? 1} value={indexProgress?.completed} />
+          {indexProgress && <small>{indexProgress.completed.toLocaleString()} of {indexProgress.total.toLocaleString()} source files</small>}
+        </div>
       : <button ref={sourceAction} className="primary-button full" disabled={!!busy} onClick={indexProject}>
-          {busy === 'index' ? <><span className='indexing-wheel' aria-hidden='true' />Indexing project…</> : 'Index project'}
+          {indexError ? 'Retry indexing' : 'Index project'}
         </button>}
     {indexError && <p className="index-error" role="alert">{indexError}</p>}</div>
         </> : <div className="sources-empty"><span className="empty-symbol"><FiFileText aria-hidden="true" /></span><h3>Your sources live here</h3><p>Add a codebase to give your notebook context. Import a repository or upload a ZIP.</p><span className="supported">ZIP files · Public GitHub repositories</span></div>}
