@@ -8,10 +8,10 @@ import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
 const tools = [
-  { title: 'Project overview', subtitle: 'Purpose, features, and tech stack', icon: FiFileText, tone: 'blue', prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
-  { title: 'Architecture', subtitle: 'Components and how they connect', icon: FiMap, tone: 'purple', prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
-  { title: 'Code walkthrough', subtitle: 'Entry points and execution flow', icon: FiCode, tone: 'green', prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
-  { title: 'Getting started', subtitle: 'Setup, configuration, and running locally', icon: FiLayers, tone: 'peach', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
+  { title: 'Project overview', icon: FiFileText, prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
+  { title: 'Architecture', icon: FiMap, prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
+  { title: 'Code walkthrough', icon: FiCode, prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
+  { title: 'Set up and run', icon: FiLayers, prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
 ];
 
 const NOTEBOOK_KEY = 'codementor-notebook';
@@ -429,12 +429,12 @@ export default function App() {
       <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-labelledby="studio-title">
         <div className="panel-heading"><h2 id="studio-title">Studio</h2></div>
         <div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}>
-          <div className="studio-actions" role="group" aria-label="Project chat prompts">
-            {tools.map(({ title: label, subtitle, icon: Icon, tone, prompt }) => (
+          <h3 className="studio-actions-heading" id="studio-actions-title">Ask about this project</h3>
+          <div className="studio-actions" role="group" aria-labelledby="studio-actions-title">
+            {tools.map(({ title: label, icon: Icon, prompt }) => (
               <button key={label} type="button" className="studio-action" disabled={!ready || !!busy || retrySeconds > 0} onClick={() => ask(prompt)}>
-                <span className={`studio-action-icon ${tone}`}><Icon aria-hidden="true" /></span>
-                <span className="studio-action-copy"><strong>{label}</strong><span>{subtitle}</span></span>
-                <FiChevronRight className="studio-action-arrow" aria-hidden="true" />
+                <Icon className="studio-action-icon" aria-hidden="true" />
+                <span>{label}</span>
               </button>
             ))}
           </div>

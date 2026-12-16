@@ -152,21 +152,13 @@
 .chat-retry-timer { padding:4px 8px; border:1px solid currentColor; border-radius:6px; font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
 .chat-retry-ready { font-weight:650; }
 
-.studio-actions { display:grid; border:1px solid var(--line); border-radius:14px; overflow:hidden; }
-.studio-action { display:grid; grid-template-columns:38px minmax(0,1fr) 16px; align-items:center; gap:12px; min-height:68px; padding:10px 12px; text-align:left; }
-.studio-action + .studio-action { border-top:1px solid var(--line); }
-.studio-action:enabled:hover { background:#f4f6f1; }
+.studio-actions-heading { margin:1px 4px 8px; color:var(--muted); font-size:12px; font-weight:600; }
+.studio-actions { display:grid; gap:2px; }
+.studio-action { display:flex; align-items:center; gap:11px; min-height:44px; padding:8px 9px; border-radius:7px; color:var(--ink); font-size:14px; font-weight:550; line-height:1.4; text-align:left; }
+.studio-action:enabled:hover { background:#eef1ea; }
 .studio-action:focus-visible { outline:2px solid #22574b; outline-offset:-3px; }
 .studio-action:disabled { opacity:.62; }
-.studio-action-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:10px; font-size:18px; }
-.studio-action-icon.blue { background:#eaf0fa; color:#3c567a; }
-.studio-action-icon.purple { background:#f0eaf8; color:#614882; }
-.studio-action-icon.green { background:#ecf1e6; color:#475e37; }
-.studio-action-icon.peach { background:#f9efe6; color:#785638; }
-.studio-action-copy { display:grid; gap:3px; min-width:0; line-height:1.35; }
-.studio-action-copy strong { font-size:14px; font-weight:650; color:var(--ink); }
-.studio-action-copy > span { font-size:12px; color:var(--muted); }
-.studio-action-arrow { color:var(--muted); }
+.studio-action-icon { flex:none; width:17px; height:17px; color:#4e6053; }
 .studio-source-action { margin-top:12px; }
 .studio-notes { margin-top:22px; padding-top:16px; border-top:1px solid var(--line); }
 .studio-notes-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; min-height:30px; }
