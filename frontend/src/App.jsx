@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { FiMoon, FiSun, FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api, { browserWorkspace, openWorkspace } from './api/api';
@@ -53,7 +54,18 @@ function ImportProgress({ progress }) {
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
 
-  function toggle() {
+  function toggle(event) {
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      applyTheme();
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    document.documentElement.style.setProperty('--theme-origin',
+      `${rect.left + rect.width / 2}px ${rect.top + rect.height / 2}px`);
+    document.startViewTransition(() => flushSync(applyTheme));
+  }
+
+  function applyTheme() {
     const theme = dark ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
@@ -490,7 +502,7 @@ export default function App() {
           {!indexed ? <button className="primary-button" disabled={!!busy} onClick={indexProject}>{busy === 'index' ? <><span className='indexing-wheel' aria-hidden='true' />Indexing your sources…</> : <><FiLayers aria-hidden='true' />Index sources to start</>}</button> : <div className="suggestions">{(title === 'Study Cards' && files.some(f => f.path === 'cards.js')
             ? ['How does the Show answer button work?', 'How can I add another flashcard?', 'How do I change the button color?']
             : ['What does this project do?', 'How do the files work together?', 'Which file should I read first?']).map(q => <button key={q} onClick={() => ask(q)} disabled={!!busy || retrySeconds > 0}>{q}<FiChevronRight aria-hidden="true" /></button>)}</div>}</>}</div> : messages.map((m, i) => <article key={i} ref={i === messages.length - 1 && m.role === 'ai' ? newestAnswer : null} className={`message ${m.role}`}><div className="message-author">{m.role === 'ai' ? <><FiBookOpen aria-hidden="true" />CodeMentor</> : 'You'}</div><div className="message-content"><AnswerMarkdown text={m.text} assistant={m.role === 'ai'} /></div>{m.sources?.length > 0 && <details className="citations"><summary>{m.sources.length} referenced source{m.sources.length > 1 ? 's' : ''}</summary>{m.sources.map(s => <button type="button" className="citation-link" key={s} disabled={!!busy || !ready} onClick={() => draftFileQuestion(s)}><FiFileText aria-hidden="true" />{s}</button>)}</details>}{m.role === 'ai' && <button className="text-button" disabled={notes.some(n => n.text === m.text)} onClick={() => setNotes(old => [...old, { id: crypto.randomUUID(), text: m.text }])}><FiPlus aria-hidden="true" />{notes.some(n => n.text === m.text) ? 'Saved to notes' : 'Save to note'}</button>}</article>)}
-          {busy === 'chat' && <div role="status" className="thinking"><span className="spinner" />Reading your sources…</div>}
+          {busy === 'chat' && <div role="status" className="thinking"><span className="reading-bars" aria-hidden="true"><i /><i /><i /><i /></span>Reading your sources…</div>}
         </div>
         {(error || retrySeconds > 0) && !modal && <div className={`error-banner${retryUntil ? ' chat-retry-banner' : ''}`}>
           {error && <span role="alert">{error}</span>}
@@ -520,7 +532,7 @@ export default function App() {
           )}
           <section className="studio-notes" aria-labelledby="studio-notes-title">
             <div className="studio-notes-heading">
-              <h3 id="studio-notes-title">Saved notes <span className="studio-note-count">{notes.length}</span></h3>
+              <h3 id="studio-notes-title">Saved notes <span key={notes.length} className="studio-note-count">{notes.length}</span></h3>
               {notes.length > 0 && <button type="button" className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}
             </div>
             {notes.length ? (
@@ -601,8 +613,14 @@ export default function App() {
           {method === 'zip' ? (
             <div
               className="source-drop"
-              onDragOver={event => event.preventDefault()}
-              onDrop={event => { event.preventDefault(); if (!busy) selectZip(event.dataTransfer.files[0]); }}
+              onDragOver={event => {
+                event.preventDefault();
+                if (!busy) event.currentTarget.classList.add('dragging');
+              }}
+              onDragLeave={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.classList.remove('dragging');
+              }}
+              onDrop={event => { event.preventDefault(); event.currentTarget.classList.remove('dragging'); if (!busy) selectZip(event.dataTransfer.files[0]); }}
             >
               <FiUpload aria-hidden="true" />
               <div className="source-drop-text">
@@ -645,3 +663,4 @@ export default function App() {
 
 import './notebook-polish.css';
 import './study.css';
+import './motion.css';
