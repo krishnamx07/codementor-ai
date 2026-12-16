@@ -25,6 +25,7 @@ WORKSPACE_ROOT = Path(tempfile.mkdtemp(prefix="browser-", dir=ROOT))
 COOKIE = "codementor_workspace"
 WORKSPACE_TTL = 3600
 MAX_WORKSPACES = 24
+FRONTEND_ORIGIN = os.environ.get("CODEMENTOR_FRONTEND_ORIGIN", "").rstrip("/")
 workspaces = {}
 processing = asyncio.Lock()
 hosted = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -40,7 +41,8 @@ async def use_browser_workspace(request: Request, call_next):
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
         if request.headers.get("sec-fetch-site") == "cross-site" or (
-            origin and urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower()
+            origin and origin != FRONTEND_ORIGIN and
+            urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower()
         ):
             return JSONResponse({"detail": "Cross-origin request denied."}, status_code=403)
 

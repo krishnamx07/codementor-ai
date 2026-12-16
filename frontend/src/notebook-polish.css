@@ -145,3 +145,7 @@
 @keyframes indexing-turn { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .indexing-wheel { animation:none; } }
 .notebook-restoring { margin: auto; color: var(--muted); font-size: 14px; }
+.notebook-startup { align-self:center; margin:auto 0; text-align:center; padding:28px; }
+.notebook-startup .indexing-wheel { width:32px; height:32px; margin-bottom:12px; }
+.notebook-startup h1 { font-size:24px; font-weight:600; }
+.notebook-startup p { color:var(--muted); margin-top:8px; }
