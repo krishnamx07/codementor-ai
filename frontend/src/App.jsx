@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
+import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api, { browserWorkspace, openWorkspace } from './api/api';
 import { MAX_SOURCE_MIB } from './api/projectSources';
@@ -8,10 +8,10 @@ import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
 const tools = [
-  { title: 'Project overview', icon: FiFileText, prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
-  { title: 'Architecture', icon: FiMap, prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
-  { title: 'Code walkthrough', icon: FiCode, prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
-  { title: 'Set up and run', icon: FiLayers, prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
+  { title: 'Project overview', description: 'Purpose, features, and tech stack', prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
+  { title: 'Architecture', prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
+  { title: 'Code walkthrough', prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
+  { title: 'Set up and run', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
 ];
 
 const NOTEBOOK_KEY = 'codementor-notebook';
@@ -431,10 +431,10 @@ export default function App() {
         <div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}>
           <h3 className="studio-actions-heading" id="studio-actions-title">Ask about this project</h3>
           <div className="studio-actions" role="group" aria-labelledby="studio-actions-title">
-            {tools.map(({ title: label, icon: Icon, prompt }) => (
-              <button key={label} type="button" className="studio-action" disabled={!ready || !!busy || retrySeconds > 0} onClick={() => ask(prompt)}>
-                <Icon className="studio-action-icon" aria-hidden="true" />
+            {tools.map(({ title: label, description, prompt }) => (
+              <button key={label} type="button" className={`studio-action${description ? ' studio-action-featured' : ''}`} disabled={!ready || !!busy || retrySeconds > 0} onClick={() => ask(prompt)}>
                 <span>{label}</span>
+                {description && <small>{description}</small>}
               </button>
             ))}
           </div>
