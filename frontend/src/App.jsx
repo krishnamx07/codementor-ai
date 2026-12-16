@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload } from 'react-icons/fi';
+import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api, { browserWorkspace, openWorkspace } from './api/api';
 import { MAX_SOURCE_MIB } from './api/projectSources';
@@ -57,6 +57,7 @@ export default function App() {
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState([]);
   const [notes, setNotes] = useState([]);
+  const [noteAction, setNoteAction] = useState(null);
   const [tab, setTab] = useState('chat');
   const chatScroll = useRef(null);
   const newestAnswer = useRef(null);
@@ -283,6 +284,7 @@ export default function App() {
       scrollPositions.current = {};
       setQuestion('');
       setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
+      setNoteAction(null);
       setTitle(method === 'zip' ? zip.name.replace(/\.zip$/i, '') : url.trim().replace(/\/$/, '').split('/').pop().replace(/\.git$/, ''));
       setModal(false); setTab('sources');
       await indexProject();
@@ -338,6 +340,18 @@ export default function App() {
   function downloadNotes() {
     const blob = new Blob([notes.map(n => n.text).join('\n\n---\n\n')], { type: 'text/markdown' });
     const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${title}-notes.md`; link.click(); URL.revokeObjectURL(link.href);
+  }
+  function saveNoteEdit(event) {
+    event.preventDefault();
+    const text = noteAction?.text.trim();
+    if (!text) return;
+    setNotes(current => current.map(note => note.id === noteAction.id ? { ...note, text } : note));
+    setNoteAction(null);
+  }
+
+  function deleteNote(id) {
+    setNotes(current => current.filter(note => note.id !== id));
+    setNoteAction(null);
   }
   if (!hydrated) return (
     <div className="app-shell">
@@ -439,7 +453,35 @@ export default function App() {
                 {notes.map(note => (
                   <details className="saved-note" key={note.id}>
                     <summary><FiFileText aria-hidden="true" />{note.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65) || 'Saved answer'}</summary>
-                    <AnswerMarkdown text={note.text} />
+                    {noteAction?.id === note.id && noteAction.kind === 'edit' ? (
+                      <form className="studio-note-edit" onSubmit={saveNoteEdit}>
+                        <label htmlFor="studio-note-text">Note text</label>
+                        <textarea id="studio-note-text" autoFocus rows={6} value={noteAction.text}
+                          onChange={event => setNoteAction({ ...noteAction, text: event.target.value })} />
+                        <div className="studio-note-actions">
+                          <button type="button" className="text-button" onClick={() => setNoteAction(null)}>Cancel</button>
+                          <button type="submit" className="text-button" disabled={!noteAction.text.trim()}>Save changes</button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <AnswerMarkdown text={note.text} />
+                        {noteAction?.id === note.id && noteAction.kind === 'delete' ? (
+                          <div className="studio-note-confirm">
+                            <p>Delete this saved note?</p>
+                            <div className="studio-note-actions">
+                              <button type="button" className="text-button" onClick={() => setNoteAction(null)}>Cancel</button>
+                              <button type="button" className="text-button studio-note-delete" onClick={() => deleteNote(note.id)}>Delete note</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="studio-note-actions">
+                            <button type="button" className="text-button" onClick={() => setNoteAction({ kind: 'edit', id: note.id, text: note.text })}><FiEdit2 aria-hidden="true" /> Edit</button>
+                            <button type="button" className="text-button studio-note-delete" onClick={() => setNoteAction({ kind: 'delete', id: note.id })}><FiTrash2 aria-hidden="true" /> Delete</button>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </details>
                 ))}
               </div>

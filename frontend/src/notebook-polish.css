@@ -176,6 +176,15 @@
 .studio-notes-empty > svg { flex:none; width:17px; height:17px; margin-top:1px; }
 .studio-notes-empty strong { color:var(--ink); font-weight:650; }
 .studio-notes-empty p { margin:3px 0 0; }
+.studio-note-edit { display:grid; gap:6px; margin-top:12px; }
+.studio-note-edit label { font-size:12px; color:var(--ink); font-weight:600; }
+.studio-note-edit textarea { width:100%; min-height:110px; padding:8px; resize:vertical; border:1px solid var(--line); border-radius:8px; font:inherit; line-height:1.5; }
+.studio-note-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px 12px; }
+.studio-note-actions .text-button { margin:0; min-height:36px; font-size:12px; }
+.studio-note-actions .text-button:disabled { opacity:.45; }
+.studio-note-actions .studio-note-delete { color:var(--error); }
+.studio-note-confirm { border-top:1px solid var(--line); padding-top:8px; }
+.studio-note-confirm p { margin:0; }
 @keyframes indexing-turn { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .indexing-wheel { animation:none; } }
 .notebook-restoring { margin: auto; color: var(--muted); font-size: 14px; }
