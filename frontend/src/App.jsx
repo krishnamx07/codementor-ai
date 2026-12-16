@@ -8,10 +8,10 @@ import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
 const tools = [
-  { title: 'Project overview', subtitle: 'The big picture', icon: FiFileText, tone: 'blue', prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
-  { title: 'Architecture', subtitle: 'How it fits together', icon: FiMap, tone: 'purple', prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
-  { title: 'Code walkthrough', subtitle: 'Follow the logic', icon: FiCode, tone: 'green', prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
-  { title: 'Getting started', subtitle: 'From setup to running', icon: FiLayers, tone: 'peach', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
+  { title: 'Project overview', subtitle: 'Purpose, features, and tech stack', icon: FiFileText, tone: 'blue', prompt: 'Give me a concise project overview: its purpose, main features, and technology stack. Use headings and bullet points.' },
+  { title: 'Architecture', subtitle: 'Components and how they connect', icon: FiMap, tone: 'purple', prompt: 'Explain the architecture of this project and how its main components communicate. Cite the relevant file paths.' },
+  { title: 'Code walkthrough', subtitle: 'Entry points and execution flow', icon: FiCode, tone: 'green', prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
+  { title: 'Getting started', subtitle: 'Setup, configuration, and running locally', icon: FiLayers, tone: 'peach', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
 ];
 
 const NOTEBOOK_KEY = 'codementor-notebook';
@@ -412,7 +412,46 @@ export default function App() {
           <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{retrySeconds > 0 ? 'Question saved as a draft' : ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || retrySeconds > 0 || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
       </section>
 
-      <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-label="Studio"><div className="panel-heading"><h2>Studio</h2></div><div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}><p className="studio-intro">See your project from a new angle.</p><div className="studio-grid">{tools.map(t => <button key={t.title} className={`studio-tool ${t.tone}`} disabled={!ready || !!busy || retrySeconds > 0} onClick={() => ask(t.prompt)}><t.icon aria-hidden="true" /><strong>{t.title}</strong><span>{t.subtitle}</span></button>)}</div>{!ready && <button className="outline-button full studio-next" onClick={goToSources}>{files.length ? 'Go to sources to index' : 'Go to sources to add a project'}</button>}<div className="notes-heading"><h3>Saved notes <span>{notes.length}</span></h3>{notes.length > 0 && <button className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}</div>{notes.length ? <div className="notes-list">{notes.map(n => <details className="saved-note" key={n.id}><summary><FiFileText aria-hidden="true" />{n.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65)}</summary><AnswerMarkdown text={n.text} /></details>)}</div> : <div className="notes-empty"><FiMessageSquare aria-hidden="true" /><h4>A space for your insights</h4><p>Save useful answers from your conversation. Find them here whenever you need them.</p></div>}</div><div className="studio-footer"><span className="tiny-mark"><FiCode aria-hidden="true" /></span><p>Less searching.<br /><strong>More understanding.</strong></p></div></aside>
+      <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-labelledby="studio-title">
+        <div className="panel-heading"><h2 id="studio-title">Studio</h2></div>
+        <div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}>
+          <div className="studio-actions" role="group" aria-label="Project chat prompts">
+            {tools.map(({ title: label, subtitle, icon: Icon, tone, prompt }) => (
+              <button key={label} type="button" className="studio-action" disabled={!ready || !!busy || retrySeconds > 0} onClick={() => ask(prompt)}>
+                <span className={`studio-action-icon ${tone}`}><Icon aria-hidden="true" /></span>
+                <span className="studio-action-copy"><strong>{label}</strong><span>{subtitle}</span></span>
+                <FiChevronRight className="studio-action-arrow" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          {!ready && (
+            <button type="button" className="outline-button full studio-source-action" disabled={!!busy} onClick={goToSources}>
+              {busy === 'index' ? 'Indexing sources…' : files.length ? 'Go to source indexing' : 'Go to Add sources'}
+            </button>
+          )}
+          <section className="studio-notes" aria-labelledby="studio-notes-title">
+            <div className="studio-notes-heading">
+              <h3 id="studio-notes-title">Saved notes <span className="studio-note-count">{notes.length}</span></h3>
+              {notes.length > 0 && <button type="button" className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}
+            </div>
+            {notes.length ? (
+              <div className="notes-list">
+                {notes.map(note => (
+                  <details className="saved-note" key={note.id}>
+                    <summary><FiFileText aria-hidden="true" />{note.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65) || 'Saved answer'}</summary>
+                    <AnswerMarkdown text={note.text} />
+                  </details>
+                ))}
+              </div>
+            ) : (
+              <div className="studio-notes-empty">
+                <FiMessageSquare aria-hidden="true" />
+                <div><strong>No saved notes yet</strong><p>Select <b>Save to note</b> under a chat answer to keep it here.</p></div>
+              </div>
+            )}
+          </section>
+        </div>
+      </aside>
     </main>
 
     <dialog
