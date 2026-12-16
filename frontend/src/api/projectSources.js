@@ -27,7 +27,7 @@ function sourceFile(path, data) {
   return { path, content, lines, size_bytes: data.byteLength, data };
 }
 
-export async function readZip(archive) {
+export async function readZip(archive, { github = false, signal } = {}) {
   if (!archive) throw new Error('Choose a ZIP file to continue.');
   const { BlobReader, ZipReader } = await import('@zip.js/zip.js');
   const zip = new ZipReader(new BlobReader(archive));
@@ -38,7 +38,9 @@ export async function readZip(archive) {
   try {
     for await (const entry of zip.getEntriesGenerator()) {
       if (++count > MAX_ZIP_ENTRIES) throw new Error('The ZIP has more than 100,000 entries.');
-      const { filename, uncompressedSize } = entry;
+      signal?.throwIfAborted();
+      const { uncompressedSize } = entry;
+      const filename = github ? entry.filename.slice(entry.filename.indexOf('/') + 1) : entry.filename;
       if (entry.directory || paths.has(filename) || !eligible(filename, uncompressedSize)) continue;
       checkSourceBudget(sources.length + 1, size + uncompressedSize);
       const parts = new Uint8Array(uncompressedSize);
@@ -50,7 +52,7 @@ export async function readZip(archive) {
           offset += chunk.byteLength;
         },
       });
-      await entry.getData(output, { checkSignature: true, useWebWorkers: false });
+      await entry.getData(output, { checkSignature: true, useWebWorkers: false, signal });
       if (offset !== uncompressedSize) throw new Error('A ZIP entry did not match its declared size.');
       size += offset;
       paths.add(filename);
@@ -62,32 +64,72 @@ export async function readZip(archive) {
   return sources;
 }
 
-async function githubJson(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+async function githubJson(url, signal) {
+  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
   if ([403, 429].includes(response.status)) throw new Error('GitHub is limiting requests. Try again later or download and upload the repository ZIP.');
   if (!response.ok) throw new Error('GitHub could not open that public repository.');
   return response.json();
 }
 
-export async function readGitHub(url) {
+async function downloadArchive(repo, signal, onProgress) {
+  const maximumBytes = 192 * 1024 * 1024;
+  try {
+    const response = await fetch(`/github-archive/${repo}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    });
+    if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('zip')) return null;
+    const total = Number(response.headers.get('content-length')) || null;
+    if (total > maximumBytes) {
+      await response.body.cancel();
+      return null;
+    }
+    const parts = [];
+    let downloaded = 0;
+    let lastUpdate = 0;
+    for await (const chunk of response.body) {
+      downloaded += chunk.byteLength;
+      if (downloaded > maximumBytes) return null;
+      parts.push(chunk);
+      if (performance.now() - lastUpdate >= 200) {
+        lastUpdate = performance.now();
+        onProgress?.(`Downloading GitHub ZIP… ${(downloaded / 2 ** 20).toFixed(1)} MiB${total ? ` of ${(total / 2 ** 20).toFixed(1)} MiB` : ''}`);
+      }
+    }
+    return new Blob(parts);
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
+}
+
+export async function readGitHub(url, { signal = new AbortController().signal, onProgress } = {}) {
   const match = /^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/?$/i.exec(url?.trim());
   const repoName = match?.[2].replace(/\.git$/i, '');
   if (!repoName || /^\.+$/.test(repoName)) throw new Error('Enter a public GitHub repository URL.');
   const repo = `${match[1]}/${repoName}`;
+  onProgress?.('Downloading the GitHub ZIP…');
+  const archive = await downloadArchive(repo, signal, onProgress);
+  if (archive) {
+    onProgress?.('Reading source files from the ZIP…');
+    return readZip(archive, { github: true, signal });
+  }
+  onProgress?.('Reading the GitHub file list…');
   const base = `https://api.github.com/repos/${repo}`;
-  const commit = await githubJson(`${base}/commits/HEAD`);
-  const { tree, truncated } = await githubJson(`${base}/git/trees/${commit.commit.tree.sha}?recursive=1`);
+  const commit = await githubJson(`${base}/commits/HEAD`, signal);
+  const { tree, truncated } = await githubJson(`${base}/git/trees/${commit.commit.tree.sha}?recursive=1`, signal);
   if (truncated) throw new Error('GitHub could not return the full file list. Download the repository and import its ZIP instead.');
   const entries = tree.filter(entry => entry.type === 'blob' && entry.mode !== '120000' && eligible(entry.path, entry.size));
   checkSourceBudget(entries.length, entries.reduce((sum, entry) => sum + entry.size, 0));
   const sources = new Array(entries.length);
   const pending = entries.entries();
   const controller = new AbortController();
+  let completed = 0;
+  onProgress?.(`Downloading 0 of ${entries.length.toLocaleString()} source files…`);
   const download = async () => {
     for (const [position, entry] of pending) {
       const path = entry.path.split('/').map(encodeURIComponent).join('/');
       const response = await fetch(`https://raw.githubusercontent.com/${repo}/${commit.sha}/${path}`, {
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+        signal: AbortSignal.any([signal, controller.signal, AbortSignal.timeout(20000)]),
       });
       if (!response.ok || !response.body) throw new Error(`GitHub could not download ${entry.path}. Try again or upload the repository ZIP.`);
       const data = new Uint8Array(entry.size);
@@ -99,6 +141,10 @@ export async function readGitHub(url) {
       }
       if (offset !== data.byteLength) throw new Error(`GitHub returned an incomplete file for ${entry.path}.`);
       sources[position] = sourceFile(entry.path, data);
+      completed += 1;
+      if (completed % 16 === 0 || completed === entries.length) {
+        onProgress?.(`Downloading ${completed.toLocaleString()} of ${entries.length.toLocaleString()} source files…`);
+      }
     }
   };
   try {

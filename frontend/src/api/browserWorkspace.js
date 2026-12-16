@@ -77,11 +77,12 @@ export function createBrowserWorkspace(remote) {
       return snapshot();
     },
 
-    async post(path, body) {
+    async post(path, body, { signal, onProgress } = {}) {
       try {
         if (path === '/api/upload-zip' || path === '/api/import-github') {
           const github = path === '/api/import-github';
-          const imported = github ? await readGitHub(body.repo_url) : await readZip(body.get('file'));
+          const imported = github ? await readGitHub(body.repo_url, { signal, onProgress }) : await readZip(body.get('file'), { signal });
+          signal?.throwIfAborted();
           if (!imported.length) throw new Error('No readable source files were found.');
           archive = undefined;
           files = imported;

@@ -46,6 +46,8 @@ export default function App() {
   const [url, setUrl] = useState('');
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState('');
+  const [importStatus, setImportStatus] = useState('');
+  const importRequest = useRef(null);
   const [error, setError] = useState('');
   const [indexError, setIndexError] = useState('');
   const [question, setQuestion] = useState('');
@@ -243,13 +245,18 @@ export default function App() {
 
   async function loadProject(e) {
     e.preventDefault(); setError('');
+    if (importRequest.current) return;
     if (method === 'zip' && !zip) { setError('Choose a ZIP file to continue.'); return; }
     if (method === 'github' && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\.git)?\/?$/.test(url.trim())) { setError('Enter a public repository URL, such as https://github.com/owner/repository.'); return; }
+    const request = new AbortController();
+    importRequest.current = request;
+    setImportStatus(method === 'zip' ? 'Reading source files from the ZIP…' : 'Connecting to GitHub…');
     setBusy('import');
     try {
       let response;
-      if (method === 'zip') { const data = new FormData(); data.append('file', zip); response = await api.post('/api/upload-zip', data); }
-      else response = await api.post('/api/import-github', { repo_url: url.trim() });
+      const options = { signal: request.signal, ...(browserWorkspace ? { onProgress: setImportStatus } : {}) };
+      if (method === 'zip') { const data = new FormData(); data.append('file', zip); response = await api.post('/api/upload-zip', data, options); }
+      else response = await api.post('/api/import-github', { repo_url: url.trim() }, options);
       if (backupId.current) removeBackup(backupId.current).catch(() => {});
       backupId.current = null;
       backupReady.current = false;
@@ -260,8 +267,13 @@ export default function App() {
       setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
       setTitle(method === 'zip' ? zip.name.replace(/\.zip$/i, '') : url.trim().replace(/\/$/, '').split('/').pop().replace(/\.git$/, ''));
       setModal(false); setTab('sources');
-    } catch (err) { setError(err.response?.data?.detail || 'Could not add this project. Check your connection and try again.'); }
-    finally { setBusy(''); }
+    } catch (err) {
+      if (!request.signal.aborted) setError(err.response?.data?.detail || 'Could not add this project. Check your connection and try again.');
+    } finally {
+      importRequest.current = null;
+      setImportStatus('');
+      setBusy('');
+    }
   }
   async function indexProject() {
     setBusy('index'); setIndexError('');
@@ -410,11 +422,13 @@ export default function App() {
             </div>
           )}
           {error && <p id="source-error" className="form-error" role="alert">{error}</p>}
+          {busy === 'import' && <p className="muted" role="status">{importStatus}</p>}
           {connected === false && <p className="form-error" role="status">The backend is offline. Reconnect before adding sources.</p>}
           <footer className="source-dialog-footer">
             {files.length > 0 && <p>Adding a project replaces the current sources, conversation, and notes.</p>}
             <div className="source-dialog-actions">
-              <button type="button" className="outline-button" disabled={!!busy} onClick={closeModal}>Cancel</button>
+              <button type="button" className="outline-button" disabled={!!busy && (busy !== 'import' || !browserWorkspace)}
+                onClick={() => busy === 'import' ? importRequest.current?.abort() : closeModal()}>Cancel</button>
               <button type="submit" className="primary-button" disabled={!!busy || connected !== true}>
                 {busy === 'import' ? <><span className="spinner" />Adding project…</> : method === 'zip' ? 'Upload project' : 'Import repository'}
               </button>

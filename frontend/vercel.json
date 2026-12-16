@@ -2,6 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "buildCommand": "npm run build -- --mode browser",
+  "rewrites": [
+    {
+      "source": "/github-archive/:owner([A-Za-z0-9_-]+)/:repo([A-Za-z0-9_.-]+)",
+      "destination": "https://codeload.github.com/:owner/:repo/zip/HEAD"
+    }
+  ],
   "functions": {
     "api/*.js": { "maxDuration": 40 }
   }
