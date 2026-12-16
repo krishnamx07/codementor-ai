@@ -1,3 +1,4 @@
+import { requestAnswer } from './answerStream.js';
 import { stageProgress } from './progress.js';
 import { readGitHub, readZip, sourceBackup } from './projectSources.js';
 import { projectContext, projectIntent } from './projectContext.js';
@@ -84,7 +85,7 @@ export function createBrowserWorkspace(remote) {
       return snapshot();
     },
 
-    async post(path, body, { signal, onProgress } = {}) {
+    async post(path, body, { signal, onProgress, onText } = {}) {
       try {
         if (path === '/api/upload-zip' || path === '/api/import-github') {
           const github = path === '/api/import-github';
@@ -124,7 +125,7 @@ export function createBrowserWorkspace(remote) {
           const context = intent ? projectContext(files, intent, chunks)
             : [...new Map(chunks.map(({ path, text }) => [path + '\n' + text, { path, text }])).values()];
           const previous = conversation.slice(-6).map(({ role, text }) => ({ role, text: text.slice(0, 2200) }));
-          const response = await remote.post('/api/answer', { question: body.question, context, history: previous });
+          const response = await requestAnswer(remote, { question: body.question, context, history: previous }, onText);
           history = [...previous, { role: 'user', text: question }, { role: 'ai', text: response.data.answer, sources: response.data.sources }];
           return response;
         }

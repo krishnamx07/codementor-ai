@@ -108,12 +108,18 @@
   .reading-bars i:nth-child(4) { animation-delay:-200ms; }
 
   /* Keep scroll anchors fixed and avoid animating thousands of file rows. */
-  .file-list,.message:last-of-type,.thinking,.flowchart-edge,.citations[open] button { animation:cm-fade 230ms ease-out; }
+  .file-list,.live-reply,.message.user:last-of-type,.thinking,.flowchart-edge,.citations[open] button { animation:cm-fade 230ms ease-out; }
   .message.user:last-of-type .message-content { animation:var(--arrive); }
-  .message.ai:last-of-type .message-author,.saved-note:last-child,.studio-note-edit,.studio-note-confirm,
+  .live-reply .message-author,.saved-note:last-child,.studio-note-edit,.studio-note-confirm,
   .saved-note[open] > :not(summary),.journey-card { animation:var(--arrive); }
   .message.ai > .text-button:disabled,.flowchart-node { animation:cm-pop 270ms var(--ease-out); }
   .journey-arrow { transform-origin:top; animation:cm-link 340ms var(--ease-out) 120ms backwards; }
   .journey-steps li:nth-child(2) .journey-card { animation-delay:100ms; }
   .journey-steps li:nth-child(n+3) .journey-card { animation-delay:200ms; }
+}
+.skip-playback { margin-left:auto; color:var(--muted); padding:5px 8px; border-radius:6px; font-size:12px; }
+.skip-playback:hover { background:var(--soft); }
+.live-reply .message-content > :last-child:is(p,h1,h2,h3,ul,ol)::after {
+  content:""; display:inline-block; width:.5em; height:.5em; margin-left:.35em;
+  vertical-align:middle; border-radius:50%; background:var(--accent);
 }

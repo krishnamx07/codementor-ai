@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import LiveReply from './LiveReply';
+import { createPlayback } from './api/playback';
 import { flushSync } from 'react-dom';
 import { FiMoon, FiSun, FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
@@ -124,6 +126,9 @@ export default function App() {
   const [noteAction, setNoteAction] = useState(null);
   const [tab, setTab] = useState('chat');
   const chatScroll = useRef(null);
+  const playback = useRef(null);
+  const followAnswer = useRef(true);
+  useEffect(() => () => playback.current?.dispose(), []);
   const newestAnswer = useRef(null);
   const pendingAnswerScroll = useRef(false);
   const dialog = useRef(null);
@@ -256,6 +261,11 @@ export default function App() {
   function rememberScroll(name, event) {
     if (!notebookState.current.signature) return;
     scrollPositions.current[name] = event.currentTarget.scrollTop;
+    if (name === 'chat' && busy === 'chat') {
+      const panel = event.currentTarget;
+      followAnswer.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 48;
+      return;
+    }
     writeNotebook({ ...notebookState.current, positions: scrollPositions.current });
   }
 
@@ -273,6 +283,14 @@ export default function App() {
     const panel = chatScroll.current;
     if (!panel?.clientHeight) return;
 
+    if (playback.current && busy !== 'chat') {
+      const streamed = !!playback.current.snapshot();
+      playback.current = null;
+      if (streamed && messages.at(-1)?.role === 'ai') {
+        if (followAnswer.current) panel.scrollTop = panel.scrollHeight;
+        return;
+      }
+    }
     const answer = newestAnswer.current;
     if (pendingAnswerScroll.current && answer && messages.at(-1)?.role === 'ai') {
       pendingAnswerScroll.current = false;
@@ -381,11 +399,18 @@ export default function App() {
   async function ask(text = question) {
     const value = text.trim(); if (!value || busy || !ready || Date.now() < retryUntil) return;
     setRetryUntil(0); setRetrySeconds(0);
+    const reply = createPlayback();
+    playback.current = reply;
+    followAnswer.current = true;
+    const architecture = isArchitectureQuestion(value);
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !architecture;
     setQuestion(''); setError(''); setTab('chat'); setMessages(old => [...old, { role: 'user', text: value }]); setBusy('chat');
     try {
-      const request = isArchitectureQuestion(value) ? value + '\n\n' + architectureGuidance : value;
-      const { data } = await api.post('/api/chat', { question: request, ...(browserWorkspace ? { history: messages } : {}) });
-      pendingAnswerScroll.current = true;
+      const request = architecture ? value + '\n\n' + architectureGuidance : value;
+      const { data } = await api.post('/api/chat', { question: request, ...(browserWorkspace ? { history: messages } : {}) },
+        browserWorkspace && animate ? { onText: reply.update } : {});
+      if (animate) await reply.complete(data.answer);
+      pendingAnswerScroll.current = !reply.snapshot();
       setMessages(old => [...old, { role: 'ai', text: data.answer, sources: data.sources }]);
     }
     catch (err) {
@@ -400,7 +425,7 @@ export default function App() {
       setError(err.response?.data?.detail || 'The answer could not be generated. Please try again.');
       setQuestion(value);
     }
-    finally { setBusy(''); }
+    finally { reply.dispose(); setBusy(''); }
   }
   async function clearChat() {
     setBusy('clear');
@@ -502,7 +527,7 @@ export default function App() {
           {!indexed ? <button className="primary-button" disabled={!!busy} onClick={indexProject}>{busy === 'index' ? <><span className='indexing-wheel' aria-hidden='true' />Indexing your sources…</> : <><FiLayers aria-hidden='true' />Index sources to start</>}</button> : <div className="suggestions">{(title === 'Study Cards' && files.some(f => f.path === 'cards.js')
             ? ['How does the Show answer button work?', 'How can I add another flashcard?', 'How do I change the button color?']
             : ['What does this project do?', 'How do the files work together?', 'Which file should I read first?']).map(q => <button key={q} onClick={() => ask(q)} disabled={!!busy || retrySeconds > 0}>{q}<FiChevronRight aria-hidden="true" /></button>)}</div>}</>}</div> : messages.map((m, i) => <article key={i} ref={i === messages.length - 1 && m.role === 'ai' ? newestAnswer : null} className={`message ${m.role}`}><div className="message-author">{m.role === 'ai' ? <><FiBookOpen aria-hidden="true" />CodeMentor</> : 'You'}</div><div className="message-content"><AnswerMarkdown text={m.text} assistant={m.role === 'ai'} /></div>{m.sources?.length > 0 && <details className="citations"><summary>{m.sources.length} referenced source{m.sources.length > 1 ? 's' : ''}</summary>{m.sources.map(s => <button type="button" className="citation-link" key={s} disabled={!!busy || !ready} onClick={() => draftFileQuestion(s)}><FiFileText aria-hidden="true" />{s}</button>)}</details>}{m.role === 'ai' && <button className="text-button" disabled={notes.some(n => n.text === m.text)} onClick={() => setNotes(old => [...old, { id: crypto.randomUUID(), text: m.text }])}><FiPlus aria-hidden="true" />{notes.some(n => n.text === m.text) ? 'Saved to notes' : 'Save to note'}</button>}</article>)}
-          {busy === 'chat' && <div role="status" className="thinking"><span className="reading-bars" aria-hidden="true"><i /><i /><i /><i /></span>Reading your sources…</div>}
+          {busy === 'chat' && playback.current && <LiveReply playback={playback.current} panel={chatScroll} follow={followAnswer} />}
         </div>
         {(error || retrySeconds > 0) && !modal && <div className={`error-banner${retryUntil ? ' chat-retry-banner' : ''}`}>
           {error && <span role="alert">{error}</span>}
