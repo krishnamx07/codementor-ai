@@ -269,7 +269,7 @@ export default function App() {
       setFiles(response.data.files); setIndexed(false); setMessages([]); setNotes([]); setFilter(''); setIndexError('');
       setTitle(method === 'zip' ? zip.name.replace(/\.zip$/i, '') : url.trim().replace(/\/$/, '').split('/').pop().replace(/\.git$/, ''));
       setModal(false); setTab('sources');
-      if (method === 'github') await indexProject();
+      await indexProject();
     } catch (err) {
       if (!request.signal.aborted) setError(err.response?.data?.detail || 'Could not add this project. Check your connection and try again.');
     } finally {
