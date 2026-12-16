@@ -1,5 +1,12 @@
 const requests = [];
 const SITE_ORIGIN = 'https://codementor-web-krish.vercel.app';
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+function rateLimited(res, detail, seconds) {
+  if (Number.isFinite(seconds) && seconds > 0) res.setHeader('Retry-After', String(Math.ceil(seconds)));
+  return res.status(429).json({ detail });
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ detail: 'Use POST.' });
@@ -18,11 +25,15 @@ export default async function handler(req, res) {
 
   const time = Date.now();
   const ip = req.headers['x-vercel-forwarded-for'] || req.socket?.remoteAddress;
-  while (requests.length && requests[0].time <= time - 86_400_000) requests.shift();
-  const recent = requests.filter(request => request.time > time - 60_000);
-  if (requests.length >= 240 || recent.length >= 18 || recent.filter(request => request.ip === ip).length >= 6) {
-    return res.status(429).json({ detail: 'The chat limit was reached. Try again later.' });
-  }
+  while (requests.length && requests[0].time <= time - DAY) requests.shift();
+  const recent = requests.filter(request => request.time > time - MINUTE);
+  const visitor = recent.filter(request => request.ip === ip);
+  const wait = Math.max(
+    requests.length >= 240 ? requests[0].time + DAY - time : 0,
+    recent.length >= 18 ? recent[0].time + MINUTE - time : 0,
+    visitor.length >= 6 ? visitor[0].time + MINUTE - time : 0,
+  );
+  if (wait > 0) return rateLimited(res, 'CodeMentor’s chat limit was reached.', wait / 1000);
   requests.push({ ip, time });
 
   try {
@@ -38,11 +49,14 @@ export default async function handler(req, res) {
           { role: 'user', content: `Question:\n${question}\n\nSource excerpts:\n${JSON.stringify(context)}` },
         ],
         temperature: 0.2,
+        ...(/^\s*(?:explain|expand|rewrite)\b[^\n]*\b\d{1,5}\s+words\b/i.test(question) ? { reasoning_effort: 'low' } : {}),
         max_completion_tokens: 4096,
       }),
       signal: AbortSignal.timeout(30_000),
     });
-    if (upstream.status === 429) return res.status(429).json({ detail: 'Chat is at capacity. Try again shortly.' });
+    if (upstream.status === 429) {
+      return rateLimited(res, 'The chat provider’s rate limit was reached.', Number(upstream.headers.get('retry-after')));
+    }
     if (!upstream.ok) return res.status(502).json({ detail: 'The chat provider could not complete this request.' });
     const result = await upstream.json();
     const answer = result.choices?.[0]?.message?.content;

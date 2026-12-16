@@ -114,8 +114,12 @@ export function createBrowserWorkspace(remote) {
         if (path === '/api/chat') {
           if (!index) throw new Error('Index your sources before sending a question.');
           const [question, guidance] = body.question.split('\n\nShow the high-level architecture', 2);
-          const intent = guidance === undefined ? projectIntent(question) : null;
-          const chunks = search(index, question, intent ? 24 : 5);
+          const conversation = body.history ?? history;
+          const lengthFollowUp = /^(?:explain|expand|rewrite)(?:\s+(?:it|that|this|the answer))?\s+in\s+\d{1,5}\s+words[.!]?$/i.test(question.trim());
+          const priorQuestion = lengthFollowUp ? conversation.findLast(message => message.role === 'user')?.text : null;
+          const sourceQuestion = priorQuestion || question;
+          const intent = guidance === undefined ? projectIntent(sourceQuestion) : null;
+          const chunks = search(index, sourceQuestion, intent ? 24 : 5);
           if (guidance !== undefined) {
             chunks.push(...search(index, 'entry point workflow frontend backend database services model data flow pipeline ingestion', 6));
             const overview = files.find(file => /^readme\./i.test(file.path));
@@ -123,7 +127,7 @@ export function createBrowserWorkspace(remote) {
           }
           const context = intent ? projectContext(files, intent, chunks)
             : [...new Map(chunks.map(({ path, text }) => [path + '\n' + text, { path, text }])).values()];
-          const previous = (body.history ?? history).slice(-6).map(({ role, text }) => ({ role, text: text.slice(0, 2200) }));
+          const previous = conversation.slice(-6).map(({ role, text }) => ({ role, text: text.slice(0, 2200) }));
           const response = await remote.post('/api/answer', { question: body.question, context, history: previous });
           history = [...previous, { role: 'user', text: question }, { role: 'ai', text: response.data.answer, sources: response.data.sources }];
           return response;
