@@ -1,3 +1,4 @@
+import { stageProgress } from './progress.js';
 import { readGitHub, readZip, sourceBackup } from './projectSources.js';
 import { projectContext, projectIntent } from './projectContext.js';
 const stopWords = new Set('the a an is are was in of to and or for on it this me please what how does with from show project code explain'.split(' '));
@@ -12,9 +13,8 @@ async function buildIndex(files, onProgress) {
   const postings = new Map();
   const overviewChunks = [];
   let sliceStart = performance.now();
-  let lastUpdate = sliceStart;
+  const report = stageProgress('Indexing sources', onProgress);
   let completed = 0;
-  onProgress?.({ completed, total: files.length });
   for (const { path, content } of files) {
     const pathTerms = new Set(terms(path));
     const overview = /(^|\/)readme\./i.test(path);
@@ -39,11 +39,7 @@ async function buildIndex(files, onProgress) {
       if (start + 1000 >= content.length) break;
     }
     completed += 1;
-    const now = performance.now();
-    if (now - lastUpdate >= 150 || completed === files.length) {
-      lastUpdate = now;
-      onProgress?.({ completed, total: files.length });
-    }
+    report(completed, files.length);
   }
   if (!chunks.length) throw new Error('No source files are available to index.');
   return { chunks, postings, overviewChunks };
@@ -92,7 +88,7 @@ export function createBrowserWorkspace(remote) {
       try {
         if (path === '/api/upload-zip' || path === '/api/import-github') {
           const github = path === '/api/import-github';
-          const imported = github ? await readGitHub(body.repo_url, { signal, onProgress }) : await readZip(body.get('file'), { signal });
+          const imported = github ? await readGitHub(body.repo_url, { signal, onProgress }) : await readZip(body.get('file'), { signal, onProgress });
           signal?.throwIfAborted();
           if (!imported.length) throw new Error('No readable source files were found.');
           archive = undefined;

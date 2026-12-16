@@ -94,7 +94,7 @@
 
 .indexing-status {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(100px, 25%);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 8px 12px;
   margin-bottom: 12px;
@@ -113,9 +113,12 @@
   background: var(--soft);
   color: var(--accent);
 }
-.indexing-status [role="status"] { display: grid; gap: 2px; }
-.indexing-status strong { font-size: 13px; font-weight: 600; }
-.indexing-status [role="status"] > span { color: var(--muted); font-size: 12px; }
+.import-meter { display:grid; min-width:0; gap:7px; font-size:13px; font-variant-numeric:tabular-nums; }
+.source-dialog .import-meter { margin-top:16px; }
+.import-meter > div:not(.indexing-track) { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.import-meter strong { font-weight:600; }
+.import-meter b { color:var(--accent); }
+.import-meter > div:last-child { color:var(--muted); font-size:12px; }
 .indexing-track {
   height: 5px;
   overflow: hidden;
@@ -134,20 +137,10 @@
   from { transform: translateX(-105%); }
   to { transform: translateX(270%); }
 }
-@media (max-width: 600px) {
-  .indexing-status { grid-template-columns: auto minmax(0, 1fr); }
-  .indexing-track { grid-column: 1 / -1; }
-}
 @media (prefers-reduced-motion: reduce) {
   .indexing-track > span { width: 100%; animation: none; opacity: .65; }
 }
 .indexing-wheel { display:inline-block; width:21px; height:21px; flex:none; border:3px solid #c9cff4; border-top-color:var(--accent); border-radius:50%; animation:indexing-turn .8s linear infinite; }
-.index-progress { display:grid; gap:8px; color:var(--ink); font-size:13px; }
-.index-progress-label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-variant-numeric:tabular-nums; }
-.index-progress-label > span:first-child { display:flex; align-items:center; gap:8px; }
-.index-progress .indexing-wheel { width:16px; height:16px; border-width:2px; }
-.index-progress progress { width:100%; height:8px; accent-color:var(--accent); }
-.index-progress small { color:var(--muted); font-variant-numeric:tabular-nums; }
 .chat-retry-banner { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 12px; }
 .chat-retry-timer { padding:4px 8px; border:1px solid currentColor; border-radius:6px; font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
 .chat-retry-ready { font-weight:650; }

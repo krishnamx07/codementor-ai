@@ -25,6 +25,31 @@ function writeNotebook(notebook) {
   try { sessionStorage.setItem(NOTEBOOK_KEY, JSON.stringify(notebook)); } catch {}
 }
 
+function ImportProgress({ progress }) {
+  const { label, total, completed, unit, seconds, estimated, downloaded } =
+    typeof progress === 'string' ? { label: progress } : progress;
+  const percent = total ? Math.floor(completed / total * 100) : null;
+  const mib = value => (value / 2 ** 20).toFixed(1);
+  const detail = downloaded != null
+    ? mib(downloaded) + (total && !estimated ? ' of ' + mib(total) : '') + ' MiB'
+    : total ? `${completed.toLocaleString()} of ${total.toLocaleString()} ${unit}` : '';
+  const eta = percent === 100 ? 'Done' : !total && downloaded != null ? 'Size unknown'
+    : seconds == null ? 'Estimating time...' : seconds < 60 ? `About ${seconds}s left`
+    : `About ${Math.floor(seconds / 60)}m ${seconds % 60}s left`;
+  return (
+    <div className="import-meter">
+      <div><strong role="status">{label}</strong>
+        {percent != null && <b>{estimated ? '~' : ''}{percent}%</b>}
+      </div>
+      <div className="indexing-track" role="progressbar" aria-label={label}
+        aria-valuenow={percent ?? undefined} aria-valuetext={percent != null ? `${estimated ? 'Approximately ' : ''}${percent}%, ${eta}` : undefined}>
+        <span aria-hidden="true" style={percent == null ? undefined : { width: percent + '%', animation: 'none' }} />
+      </div>
+      <div><span>{detail}</span><span>{eta}</span></div>
+    </div>
+  );
+}
+
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
 
@@ -410,13 +435,7 @@ export default function App() {
     {busy === 'index' && (
       <div className="indexing-status">
         <span className="indexing-icon" aria-hidden="true"><FiLayers /></span>
-        <div role="status" aria-live="polite">
-          <strong>Indexing your sources…</strong>
-          <span>Preparing {files.length === 1 ? '1 file' : files.length + ' files'} for search and chat.</span>
-        </div>
-        <div className="indexing-track" role="progressbar" aria-label="Indexing sources">
-          <span aria-hidden="true" />
-        </div>
+        <ImportProgress progress={indexProgress || 'Indexing sources'} />
       </div>
     )}
     {backupNotice && <p className="error-banner" role="status">{backupNotice}</p>}
@@ -431,14 +450,7 @@ export default function App() {
           <div className="file-list" ref={sourceScroll} onScroll={event => rememberScroll('sources', event)}>{files.filter(f => f.path.toLowerCase().includes(filter.toLowerCase())).map(file => <button type="button" className="file-row" key={file.path} title={file.path} disabled={!!busy} aria-label={'Ask about ' + file.path} onClick={() => draftFileQuestion(file.path)}><FileType path={file.path} /><span className="file-name"><strong>{file.path.split('/').pop()}</strong><small>{file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Project root'}</small></span><span className="line-count">{file.lines} ln</span></button>)}{!files.some(f => f.path.toLowerCase().includes(filter.toLowerCase())) && <p className="muted empty-search">No matching source files.</p>}</div>
           <div className="index-area">{!indexed && <p><FiLayers aria-hidden="true" />{indexed ? 'Sources are ready for your questions.' : busy === 'index' ? 'Preparing sources for chat.' : 'Index your sources to start exploring.'}</p>}{indexed
       ? <span className="indexed-status"><FiCheck aria-hidden="true" /> Project indexed</span>
-      : busy === 'index' ? <div className="index-progress">
-          <div className="index-progress-label">
-            <span><span className="indexing-wheel" aria-hidden="true" /> Indexing project</span>
-            {indexProgress && <span>{Math.floor(indexProgress.completed / indexProgress.total * 100)}%</span>}
-          </div>
-          <progress aria-label="Source indexing progress" max={indexProgress?.total ?? 1} value={indexProgress?.completed} />
-          {indexProgress && <small>{indexProgress.completed.toLocaleString()} of {indexProgress.total.toLocaleString()} source files</small>}
-        </div>
+      : busy === 'index' ? null
       : <button ref={sourceAction} className="primary-button full" disabled={!!busy} onClick={indexProject}>
           {indexError ? 'Retry indexing' : 'Index project'}
         </button>}
@@ -613,7 +625,7 @@ export default function App() {
             </div>
           )}
           {error && <p id="source-error" className="form-error" role="alert">{error}</p>}
-          {busy === 'import' && <p className="muted" role="status">{importStatus}</p>}
+          {busy === 'import' && <ImportProgress progress={importStatus} />}
           {connected === false && <p className="form-error" role="status">The backend is offline. Reconnect before adding sources.</p>}
           <footer className="source-dialog-footer">
             {files.length > 0 && <p>Adding a project replaces the current sources, conversation, and notes.</p>}
