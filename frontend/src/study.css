@@ -164,12 +164,14 @@
 [data-theme=dark] .chat-welcome { background:radial-gradient(ellipse at top,#242f52,transparent 70%); }
 [data-theme=dark] .code-sheet { background:#2d3863; }
 [data-theme=dark] .quiz-sheet { color:#191e38; background:#e7eaff; }
-[data-theme=dark] :is(.source-search,.composer,.repo-field input,.studio-note-edit textarea,.outline-button,.suggestions button,.mobile-tabs,.source-guide li::before,.studio-note-count) {
+[data-theme=dark] :is(.source-search,.composer,.repo-field input,.studio-note-edit textarea,.outline-button,.suggestions button,.mobile-tabs,.studio-note-count) {
   background:var(--soft);
   border-color:var(--line);
   color:var(--ink);
 }
-[data-theme=dark] :is(.source-actions button,.primary-button,.send-button,.mobile-tabs button[aria-current=page]):enabled {
+[data-theme=dark] .source-guide li::before { background:var(--soft); color:var(--accent); }
+[data-theme=dark] .mobile-tabs button[aria-current=page],
+[data-theme=dark] :is(.source-actions button,.primary-button,.send-button):enabled {
   background:var(--accent);
   color:#141933;
 }
