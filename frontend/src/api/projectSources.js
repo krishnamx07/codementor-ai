@@ -73,33 +73,58 @@ async function githubJson(url, signal) {
 
 async function downloadArchive(repo, signal, onProgress) {
   const maximumBytes = 192 * 1024 * 1024;
+  // A slow connection can keep making progress well past a minute.
+  const controller = new AbortController();
+  let lastActivity = performance.now();
+  const watchdog = setInterval(() => {
+    if (performance.now() - lastActivity >= 30000) controller.abort();
+  }, 1000);
   try {
     const response = await fetch(`/github-archive/${repo}`, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+      signal: AbortSignal.any([signal, controller.signal]),
     });
-    if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('zip')) return null;
-    const total = Number(response.headers.get('content-length')) || null;
-    if (total > maximumBytes) {
-      await response.body.cancel();
+    if (!response.ok) {
+      if (response.status >= 500 || response.status === 408) throw new Error('GitHub ZIP temporarily unavailable.');
       return null;
     }
+    if (!response.body || !response.headers.get('content-type')?.includes('zip')) return null;
+    const total = Number(response.headers.get('content-length')) || null;
+    if (total > maximumBytes) return null;
     const parts = [];
     let downloaded = 0;
     let lastUpdate = 0;
     for await (const chunk of response.body) {
+      lastActivity = performance.now();
       downloaded += chunk.byteLength;
       if (downloaded > maximumBytes) return null;
       parts.push(chunk);
-      if (performance.now() - lastUpdate >= 200) {
-        lastUpdate = performance.now();
+      if (lastActivity - lastUpdate >= 200) {
+        lastUpdate = lastActivity;
         onProgress?.(`Downloading GitHub ZIP… ${(downloaded / 2 ** 20).toFixed(1)} MiB${total ? ` of ${(total / 2 ** 20).toFixed(1)} MiB` : ''}`);
       }
     }
+    if (!downloaded || (total && downloaded !== total && !response.headers.has('content-encoding'))) {
+      throw new Error('Incomplete GitHub ZIP.');
+    }
     return new Blob(parts);
-  } catch {
-    signal.throwIfAborted();
-    return null;
+  } finally {
+    clearInterval(watchdog);
+    controller.abort();
   }
+}
+
+async function tryArchive(repo, signal, onProgress) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted();
+    onProgress?.(attempt ? 'Download interrupted. Retrying the GitHub ZIP…' : 'Downloading the GitHub ZIP…');
+    try {
+      return await downloadArchive(repo, signal, onProgress);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt) console.warn('GitHub ZIP failed after retry', error.name);
+    }
+  }
+  return null;
 }
 
 export async function readGitHub(url, { signal = new AbortController().signal, onProgress } = {}) {
@@ -107,13 +132,12 @@ export async function readGitHub(url, { signal = new AbortController().signal, o
   const repoName = match?.[2].replace(/\.git$/i, '');
   if (!repoName || /^\.+$/.test(repoName)) throw new Error('Enter a public GitHub repository URL.');
   const repo = `${match[1]}/${repoName}`;
-  onProgress?.('Downloading the GitHub ZIP…');
-  const archive = await downloadArchive(repo, signal, onProgress);
+  const archive = await tryArchive(repo, signal, onProgress);
   if (archive) {
     onProgress?.('Reading source files from the ZIP…');
     return readZip(archive, { github: true, signal });
   }
-  onProgress?.('Reading the GitHub file list…');
+  onProgress?.('ZIP unavailable. Checking individual source files…');
   const base = `https://api.github.com/repos/${repo}`;
   const commit = await githubJson(`${base}/commits/HEAD`, signal);
   const { tree, truncated } = await githubJson(`${base}/git/trees/${commit.commit.tree.sha}?recursive=1`, signal);
@@ -124,7 +148,7 @@ export async function readGitHub(url, { signal = new AbortController().signal, o
   const pending = entries.entries();
   const controller = new AbortController();
   let completed = 0;
-  onProgress?.(`Downloading 0 of ${entries.length.toLocaleString()} source files…`);
+  onProgress?.(`ZIP unavailable. Downloading 0 of ${entries.length.toLocaleString()} source files…`);
   const download = async () => {
     for (const [position, entry] of pending) {
       const path = entry.path.split('/').map(encodeURIComponent).join('/');
@@ -143,7 +167,7 @@ export async function readGitHub(url, { signal = new AbortController().signal, o
       sources[position] = sourceFile(entry.path, data);
       completed += 1;
       if (completed % 16 === 0 || completed === entries.length) {
-        onProgress?.(`Downloading ${completed.toLocaleString()} of ${entries.length.toLocaleString()} source files…`);
+        onProgress?.(`ZIP unavailable. Downloading ${completed.toLocaleString()} of ${entries.length.toLocaleString()} source files…`);
       }
     }
   };
