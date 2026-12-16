@@ -1,14 +1,18 @@
 import axios from "axios";
+import { createBrowserWorkspace } from "./browserWorkspace";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.PROD ? "" : "http://localhost:8000");
 
-const api = axios.create({
+const remote = axios.create({
   baseURL: API_BASE_URL,
 });
+export const browserWorkspace = import.meta.env.MODE === 'browser';
+const api = browserWorkspace ? createBrowserWorkspace(remote) : remote;
 
 export default api;
 
 export async function openWorkspace(signal) {
+  if (browserWorkspace) return [await api.get("/api/files"), await api.get("/api/chat/history")];
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       // Establish the first-party workspace cookie before fetching conversation history.

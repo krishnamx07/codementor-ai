@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiCode, FiMap, FiMessageSquare, FiTrash2, FiDownload } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
-import api, { openWorkspace } from './api/api';
+import api, { browserWorkspace, openWorkspace } from './api/api';
 import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
@@ -273,7 +273,7 @@ export default function App() {
     setQuestion(''); setError(''); setTab('chat'); setMessages(old => [...old, { role: 'user', text: value }]); setBusy('chat');
     try {
       const request = isArchitectureQuestion(value) ? value + '\n\n' + architectureGuidance : value;
-      const { data } = await api.post('/api/chat', { question: request });
+      const { data } = await api.post('/api/chat', { question: request, ...(browserWorkspace ? { history: messages } : {}) });
       pendingAnswerScroll.current = true;
       setMessages(old => [...old, { role: 'ai', text: data.answer, sources: data.sources }]);
     }
@@ -297,7 +297,7 @@ export default function App() {
       <main className="notebook-startup">
         <span className="indexing-wheel" aria-hidden="true" />
         <h1>{recovering ? 'Restoring your notebook' : 'Opening your workspace'}</h1>
-        <p role="status">{recovering ? 'Rebuilding the index from your browser backup.' : 'The backend may take about a minute to wake after being idle.'}</p>
+        <p role="status">{recovering ? 'Restoring your source index.' : browserWorkspace ? 'Loading your browser workspace.' : 'The backend may take about a minute to wake after being idle.'}</p>
       </main>
     </div>
   );
