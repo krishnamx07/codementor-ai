@@ -1,9 +1,4 @@
-import { strToU8, unzip, zipSync } from 'fflate';
-
-const MAX_ARCHIVE = 8 * 1024 * 1024;
-const MAX_EXPANDED = 24 * 1024 * 1024;
-const extensions = /\.(py|js|jsx|ts|tsx|java|c|cpp|h|hpp|go|rb|php|cs|rs|kt|swift|html|css|json|md|txt|ya?ml|sql|toml|sh)$/i;
-const excluded = new Set(['node_modules', '.git', 'venv', 'env', '.venv', '__pycache__', 'dist', 'build', '.next', 'target', '.idea', '.vscode', 'coverage']);
+import { readGitHub, readZip, sourceBackup } from './projectSources.js';
 const stopWords = new Set('the a an is are was in of to and or for on it this me please what how does with from show project code explain'.split(' '));
 
 function terms(text) {
@@ -11,38 +6,15 @@ function terms(text) {
     .filter(term => term.length > 1 && !stopWords.has(term));
 }
 
-async function readProject(archive, github) {
-  if (!archive || archive.size > MAX_ARCHIVE) throw new Error('Choose a ZIP smaller than 8 MB.');
-  const bytes = new Uint8Array(await archive.arrayBuffer());
-  let total = 0;
-  let entries = 0;
-  const contents = await new Promise((resolve, reject) => unzip(bytes, {
-    filter({ name, originalSize }) {
-      total += originalSize;
-      entries += 1;
-      if (total > MAX_EXPANDED || entries > 4000) throw new Error('The archive is too large after extraction.');
-      const parts = name.split('/');
-      return originalSize <= 500000 && extensions.test(name) &&
-        !parts.some(part => excluded.has(part) || part === '..' || part.startsWith('.env')) &&
-        !name.startsWith('/') && !name.includes('\\');
-    },
-  }, (error, result) => error ? reject(error) : resolve(result)));
-
-  const decoder = new TextDecoder();
-  const files = Object.entries(contents).map(([name, data]) => {
-    const path = github ? name.slice(name.indexOf('/') + 1) : name;
-    const content = decoder.decode(data);
-    const lines = content ? content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n$/, '').split('\n').length : 0;
-    return { path, content, lines, size_bytes: data.length };
-  });
-  if (!files.length) throw new Error('No readable source files were found.');
-  return files;
-}
-
-function buildIndex(files) {
+async function buildIndex(files) {
   const chunks = [];
   const frequency = new Map();
+  let sliceStart = performance.now();
   for (const { path, content } of files) {
+    if (performance.now() - sliceStart >= 24) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStart = performance.now();
+    }
     const pathTerms = new Set(terms(path));
     for (let start = 0; start < content.length; start += 800) {
       const text = content.slice(start, start + 1000).trim();
@@ -50,7 +22,6 @@ function buildIndex(files) {
       const words = new Set([...pathTerms, ...terms(text)]);
       for (const word of words) frequency.set(word, (frequency.get(word) || 0) + 1);
       chunks.push({ path, text, pathTerms, words });
-      if (chunks.length > 3000) throw new Error('This project is too large to index. Try a smaller source ZIP.');
       if (start + 1000 >= content.length) break;
     }
   }
@@ -77,7 +48,10 @@ export function createBrowserWorkspace(remote) {
 
   return {
     async get(path) {
-      if (path === '/api/project-backup') return { data: archive };
+      if (path === '/api/project-backup') {
+        archive ??= sourceBackup(files);
+        return { data: await archive };
+      }
       if (path === '/api/chat/history') return { data: { history } };
       return snapshot();
     },
@@ -86,12 +60,9 @@ export function createBrowserWorkspace(remote) {
       try {
         if (path === '/api/upload-zip' || path === '/api/import-github') {
           const github = path === '/api/import-github';
-          const blob = github ? (await remote.post('/api/repository-archive', body, { responseType: 'blob' })).data : body.get('file');
-          const imported = await readProject(blob, github);
-          // Store the normalized paths so a GitHub archive restores like a ZIP upload.
-          archive = github
-            ? new Blob([zipSync(Object.fromEntries(imported.map(file => [file.path, strToU8(file.content)])))], { type: 'application/zip' })
-            : blob;
+          const imported = github ? await readGitHub(body.repo_url) : await readZip(body.get('file'));
+          if (!imported.length) throw new Error('No readable source files were found.');
+          archive = undefined;
           files = imported;
           index = undefined;
           history = [];
@@ -99,7 +70,7 @@ export function createBrowserWorkspace(remote) {
         }
         if (path === '/api/index-project') {
           await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-          index = buildIndex(files);
+          index = await buildIndex(files);
           history = [];
           return { data: {} };
         }

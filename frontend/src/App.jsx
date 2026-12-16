@@ -391,7 +391,7 @@ export default function App() {
               <FiUpload aria-hidden="true" />
               <div className="source-drop-text">
                 <strong>{zip ? zip.name : 'Drop your ZIP archive here'}</strong>
-                <span id="source-field-hint">{zip ? 'ZIP archive selected' : 'Use a .zip file containing your project’s source code.'}</span>
+                <span id="source-field-hint">{zip ? 'ZIP archive selected' : browserWorkspace ? 'Up to 24 MB of readable source. Media and build folders are skipped.' : 'Use a .zip file containing your project’s source code.'}</span>
               </div>
               <input className="sr-only" id="source-zip" type="file" accept=".zip" disabled={!!busy}
                 aria-invalid={!!error} aria-describedby={error ? 'source-field-hint source-error' : 'source-field-hint'}
