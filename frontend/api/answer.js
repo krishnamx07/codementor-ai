@@ -2,6 +2,8 @@ const requests = [];
 const SITE_ORIGIN = 'https://codementor-web-krish.vercel.app';
 const MINUTE = 60_000;
 const DAY = 86_400_000;
+const VISITOR_REQUESTS_PER_MINUTE = 12;
+const CHAT_TIMEOUT_MS = 90_000;
 
 function rateLimited(res, detail, seconds) {
   if (Number.isFinite(seconds) && seconds > 0) res.setHeader('Retry-After', String(Math.ceil(seconds)));
@@ -31,7 +33,7 @@ export default async function handler(req, res) {
   const wait = Math.max(
     requests.length >= 240 ? requests[0].time + DAY - time : 0,
     recent.length >= 18 ? recent[0].time + MINUTE - time : 0,
-    visitor.length >= 6 ? visitor[0].time + MINUTE - time : 0,
+    visitor.length >= VISITOR_REQUESTS_PER_MINUTE ? visitor[0].time + MINUTE - time : 0,
   );
   if (wait > 0) return rateLimited(res, 'CodeMentor’s chat limit was reached.', wait / 1000);
   requests.push({ ip, time });
@@ -52,7 +54,7 @@ export default async function handler(req, res) {
         ...(/^\s*(?:explain|expand|rewrite)\b[^\n]*\b\d{1,5}\s+words\b/i.test(question) ? { reasoning_effort: 'low' } : {}),
         max_completion_tokens: 4096,
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
     if (upstream.status === 429) {
       return rateLimited(res, 'The chat provider’s rate limit was reached.', Number(upstream.headers.get('retry-after')));
@@ -62,7 +64,10 @@ export default async function handler(req, res) {
     const answer = result.choices?.[0]?.message?.content;
     if (!answer) return res.status(502).json({ detail: 'The chat provider returned an empty answer. Try again.' });
     return res.json({ answer, sources });
-  } catch {
+  } catch (error) {
+    if (error?.name === 'TimeoutError') {
+      return res.status(504).json({ detail: 'The chat provider took longer than 90 seconds. Your question can be sent again.' });
+    }
     return res.status(502).json({ detail: 'Could not complete the request to Groq. Try again.' });
   }
 }

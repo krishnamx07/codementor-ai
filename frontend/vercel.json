@@ -9,6 +9,6 @@
     }
   ],
   "functions": {
-    "api/*.js": { "maxDuration": 40 }
+    "api/answer.js": { "maxDuration": 105 }
   }
 }
