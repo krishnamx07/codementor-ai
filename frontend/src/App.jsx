@@ -493,7 +493,7 @@ export default function App() {
             <h2>See how websites<br/><em>really work.</em></h2>
             <p>Explore a real project file by file. Ask how a button works, where the styles live, or what happens after a click.</p>
             <div className="study-buttons">
-              <button className="primary-button" disabled={!!busy} onClick={e => loadProject(e, true)}>{busy === 'import' ? 'Opening example…' : 'Try the flashcard example'}</button>
+              <button className="primary-button" disabled={!!busy} onClick={e => loadProject(e, true)}>{busy === 'import' ? <><span className="spinner" aria-hidden="true" />Opening example…</> : 'Try the flashcard example'}</button>
               <button className="outline-button" disabled={!!busy} onClick={() => openSources('github')}>Add sources</button>
             </div>
           </> : <>

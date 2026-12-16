@@ -34,6 +34,7 @@
 
 @media (prefers-reduced-motion:no-preference) {
   :root { --ease-out:cubic-bezier(.2,.8,.25,1); --arrive:cm-rise 320ms var(--ease-out) backwards; }
+  ::view-transition { pointer-events:none; }
   ::view-transition-old(root) { animation:none; }
   ::view-transition-new(root) { animation:cm-theme 460ms cubic-bezier(.4,0,.2,1) both; mix-blend-mode:normal; }
   .theme-toggle svg { animation:cm-turn 320ms var(--ease-out); }
