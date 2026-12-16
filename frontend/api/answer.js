@@ -1,3 +1,5 @@
+import { retryAfterSeconds } from '../src/api/chatRetry.js';
+
 const requests = [];
 const SITE_ORIGIN = 'https://codementor-web-krish.vercel.app';
 const MINUTE = 60_000;
@@ -5,9 +7,9 @@ const DAY = 86_400_000;
 const VISITOR_REQUESTS_PER_MINUTE = 12;
 const CHAT_TIMEOUT_MS = 90_000;
 
-function rateLimited(res, detail, seconds) {
-  if (Number.isFinite(seconds) && seconds > 0) res.setHeader('Retry-After', String(Math.ceil(seconds)));
-  return res.status(429).json({ detail });
+function retryable(res, status, detail, seconds) {
+  res.setHeader('Retry-After', String(Math.ceil(seconds)));
+  return res.status(status).json({ detail });
 }
 
 export default async function handler(req, res) {
@@ -35,7 +37,7 @@ export default async function handler(req, res) {
     recent.length >= 18 ? recent[0].time + MINUTE - time : 0,
     visitor.length >= VISITOR_REQUESTS_PER_MINUTE ? visitor[0].time + MINUTE - time : 0,
   );
-  if (wait > 0) return rateLimited(res, 'CodeMentor’s chat limit was reached.', wait / 1000);
+  if (wait > 0) return retryable(res, 429, 'CodeMentor’s chat limit was reached.', wait / 1000);
   requests.push({ ip, time });
 
   try {
@@ -56,18 +58,27 @@ export default async function handler(req, res) {
       }),
       signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
     });
-    if (upstream.status === 429) {
-      return rateLimited(res, 'The chat provider’s rate limit was reached.', Number(upstream.headers.get('retry-after')));
+    if (!upstream.ok) {
+      const waitSeconds = retryAfterSeconds(upstream.headers.get('retry-after'));
+      if (upstream.status === 429) {
+        return retryable(res, 429, 'The chat provider’s rate limit was reached.', waitSeconds || 30);
+      }
+      if (upstream.status >= 500 || upstream.status === 408) {
+        return retryable(res, 502, 'The chat provider could not complete this request.', waitSeconds || 15);
+      }
+      if (upstream.status === 401 || upstream.status === 403) {
+        return res.status(503).json({ detail: 'The chat provider is unavailable. The site owner may need to check its configuration.' });
+      }
+      return res.status(422).json({ detail: 'The chat provider rejected this request. Try a shorter or rephrased question.' });
     }
-    if (!upstream.ok) return res.status(502).json({ detail: 'The chat provider could not complete this request.' });
     const result = await upstream.json();
     const answer = result.choices?.[0]?.message?.content;
-    if (!answer) return res.status(502).json({ detail: 'The chat provider returned an empty answer. Try again.' });
+    if (!answer) return retryable(res, 502, 'The chat provider returned an empty answer.', 15);
     return res.json({ answer, sources });
   } catch (error) {
     if (error?.name === 'TimeoutError') {
-      return res.status(504).json({ detail: 'The chat provider took longer than 90 seconds. Your question can be sent again.' });
+      return retryable(res, 504, 'The chat provider took longer than 90 seconds.', 15);
     }
-    return res.status(502).json({ detail: 'Could not complete the request to Groq. Try again.' });
+    return retryable(res, 502, 'Could not reach the chat provider.', 15);
   }
 }

@@ -3,6 +3,7 @@ import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api, { browserWorkspace, openWorkspace } from './api/api';
 import { MAX_SOURCE_MIB } from './api/projectSources';
+import { formatRetryTime, retryAfterSeconds } from './api/chatRetry';
 import { readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
@@ -69,13 +70,14 @@ export default function App() {
 
   useEffect(() => {
     if (!retryUntil) return;
+    let timer;
     function updateRetry() {
       const remaining = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000));
       setRetrySeconds(remaining);
-      if (!remaining) setRetryUntil(0);
+      if (!remaining) clearInterval(timer);
     }
+    timer = setInterval(updateRetry, 1000);
     updateRetry();
-    const timer = setInterval(updateRetry, 1000);
     return () => clearInterval(timer);
   }, [retryUntil]);
 
@@ -304,6 +306,7 @@ export default function App() {
   }
   async function ask(text = question) {
     const value = text.trim(); if (!value || busy || !ready || Date.now() < retryUntil) return;
+    setRetryUntil(0); setRetrySeconds(0);
     setQuestion(''); setError(''); setTab('chat'); setMessages(old => [...old, { role: 'user', text: value }]); setBusy('chat');
     try {
       const request = isArchitectureQuestion(value) ? value + '\n\n' + architectureGuidance : value;
@@ -313,9 +316,11 @@ export default function App() {
     }
     catch (err) {
       setMessages(old => old.at(-1)?.role === 'user' && old.at(-1).text === value ? old.slice(0, -1) : old);
-      const seconds = Number(err.response?.headers?.['retry-after']);
-      if (err.response?.status === 429 && Number.isFinite(seconds) && seconds > 0) {
-        setRetrySeconds(Math.ceil(seconds));
+      const status = err.response?.status;
+      const seconds = retryAfterSeconds(err.response?.headers?.['retry-after']) ||
+        (status === 429 ? 30 : [502, 504].includes(status) || err.code === 'ERR_NETWORK' ? 15 : 0);
+      if (seconds > 0) {
+        setRetrySeconds(seconds);
         setRetryUntil(Date.now() + seconds * 1000);
       }
       setError(err.response?.data?.detail || 'The answer could not be generated. Please try again.');
@@ -398,9 +403,13 @@ export default function App() {
           {!messages.length ? <div className="chat-welcome"><span className="notebook-emblem"><FiBookOpen aria-hidden="true" /></span><span className="eyebrow">YOUR CODE, CONNECTED</span><h2>{ready ? 'Meet your codebase.' : 'A clearer way to\nunderstand your code.'}</h2><p>{ready ? 'Explore the architecture, follow the logic, and find answers in your source files.' : 'Bring your project into focus. Add your sources, ask a question, and turn complex code into understanding.'}</p>{!files.length ? <button className="primary-button" onClick={() => { setError(''); setModal(true); }}><FiPlus aria-hidden="true" /> Add your first project</button> : !indexed ? <button className="primary-button" disabled={!!busy} onClick={indexProject}>{busy === 'index' ? <><span className='indexing-wheel' aria-hidden='true' />Indexing your sources…</> : <><FiLayers aria-hidden='true' />Index sources to start</>}</button> : <div className="suggestions">{['Summarize this project', 'How is the code organized?', 'Where should I start?'].map(q => <button key={q} onClick={() => ask(q)} disabled={!!busy || retrySeconds > 0}>{q}<FiChevronRight aria-hidden="true" /></button>)}</div>}</div> : messages.map((m, i) => <article key={i} ref={i === messages.length - 1 && m.role === 'ai' ? newestAnswer : null} className={`message ${m.role}`}><div className="message-author">{m.role === 'ai' ? <><FiBookOpen aria-hidden="true" />CodeMentor</> : 'You'}</div><div className="message-content"><AnswerMarkdown text={m.text} assistant={m.role === 'ai'} /></div>{m.sources?.length > 0 && <details className="citations"><summary>{m.sources.length} referenced source{m.sources.length > 1 ? 's' : ''}</summary>{m.sources.map(s => <button type="button" className="citation-link" key={s} disabled={!!busy || !ready} onClick={() => draftFileQuestion(s)}><FiFileText aria-hidden="true" />{s}</button>)}</details>}{m.role === 'ai' && <button className="text-button" disabled={notes.some(n => n.text === m.text)} onClick={() => setNotes(old => [...old, { id: crypto.randomUUID(), text: m.text }])}><FiPlus aria-hidden="true" />{notes.some(n => n.text === m.text) ? 'Saved to notes' : 'Save to note'}</button>}</article>)}
           {busy === 'chat' && <div role="status" className="thinking"><span className="spinner" />Reading your sources…</div>}
         </div>
-        {error && !modal && <div className="error-banner" role="alert">{error}{retrySeconds > 0 && ' Your question is saved as a draft.'}</div>}
+        {(error || retrySeconds > 0) && !modal && <div className={`error-banner${retryUntil ? ' chat-retry-banner' : ''}`}>
+          {error && <span role="alert">{error}</span>}
+          {retrySeconds > 0 ? <span className="chat-retry-timer" role="timer" aria-label="Time until you can retry">Retry in {formatRetryTime(retrySeconds)}</span>
+            : retryUntil > 0 && <span className="chat-retry-ready" role="status">You can send your question again.</span>}
+        </div>}
         <div className="composer-area">
-          <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{retrySeconds > 0 ? (retrySeconds > 300 ? 'Retry after ' + new Date(retryUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Retry in ' + retrySeconds + ' s') : ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || retrySeconds > 0 || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
+          <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question, then index your sources…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{retrySeconds > 0 ? 'Question saved as a draft' : ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || retrySeconds > 0 || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>
       </section>
 
       <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-label="Studio"><div className="panel-heading"><h2>Studio</h2></div><div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}><p className="studio-intro">See your project from a new angle.</p><div className="studio-grid">{tools.map(t => <button key={t.title} className={`studio-tool ${t.tone}`} disabled={!ready || !!busy || retrySeconds > 0} onClick={() => ask(t.prompt)}><t.icon aria-hidden="true" /><strong>{t.title}</strong><span>{t.subtitle}</span></button>)}</div>{!ready && <button className="outline-button full studio-next" onClick={goToSources}>{files.length ? 'Go to sources to index' : 'Go to sources to add a project'}</button>}<div className="notes-heading"><h3>Saved notes <span>{notes.length}</span></h3>{notes.length > 0 && <button className="text-button download-notes" onClick={downloadNotes}><FiDownload aria-hidden="true" /> Export notes</button>}</div>{notes.length ? <div className="notes-list">{notes.map(n => <details className="saved-note" key={n.id}><summary><FiFileText aria-hidden="true" />{n.text.replace(/[#*`]/g, '').split('\n').find(Boolean)?.slice(0, 65)}</summary><AnswerMarkdown text={n.text} /></details>)}</div> : <div className="notes-empty"><FiMessageSquare aria-hidden="true" /><h4>A space for your insights</h4><p>Save useful answers from your conversation. Find them here whenever you need them.</p></div>}</div><div className="studio-footer"><span className="tiny-mark"><FiCode aria-hidden="true" /></span><p>Less searching.<br /><strong>More understanding.</strong></p></div></aside>
