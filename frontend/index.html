@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/src/study.svg?no-inline" />
+    <script>
+      // Apply the saved theme before the app paints.
+      let theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      try {
+        const saved = localStorage.getItem('codementor.theme');
+        if (saved === 'light' || saved === 'dark') theme = saved;
+      } catch { /* Storage may be blocked in private browsing. */ }
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme;
+    </script>
     <title>CodeMentor</title>
   </head>
   <body>

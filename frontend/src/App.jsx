@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
+import { FiMoon, FiSun, FiBookOpen, FiPlus, FiArrowUp, FiUpload, FiGithub, FiFileText, FiSearch, FiX, FiCheck, FiChevronRight, FiLayers, FiMessageSquare, FiTrash2, FiDownload, FiEdit2 } from 'react-icons/fi';
 import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './AnswerMarkdown';
 import api, { browserWorkspace, openWorkspace } from './api/api';
 import { MAX_SOURCE_MIB } from './api/projectSources';
@@ -23,6 +23,28 @@ function readNotebook() {
 
 function writeNotebook(notebook) {
   try { sessionStorage.setItem(NOTEBOOK_KEY, JSON.stringify(notebook)); } catch {}
+}
+
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
+
+  function toggle() {
+    const theme = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    setDark(!dark);
+    try {
+      localStorage.setItem('codementor.theme', theme);
+    } catch { /* Keep the toggle usable when storage is blocked. */ }
+  }
+
+  return (
+    <button type="button" className="theme-toggle" onClick={toggle}
+      aria-label="Dark mode" aria-pressed={dark}
+      title={dark ? 'Switch to light mode' : 'Switch to dark mode'}>
+      {dark ? <FiSun aria-hidden="true" /> : <FiMoon aria-hidden="true" />}
+    </button>
+  );
 }
 
 function FileType({ path }) {
@@ -383,6 +405,7 @@ export default function App() {
       <div className="brand"><span className="brand-icon"><FiBookOpen aria-hidden="true" /></span>CodeMentor</div>
       <h1 className="project-name" title={title}>{files.length ? title : 'New notebook'}</h1>
       <span className={`connection ${connected ? 'online' : ''}`} role="status"><i />{connected === null ? 'Connecting' : connected ? 'Connected' : 'Offline'}</span>
+      <ThemeToggle />
     </header>
     {busy === 'index' && (
       <div className="indexing-status">
