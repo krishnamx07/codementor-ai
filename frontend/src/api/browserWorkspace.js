@@ -19,7 +19,8 @@ async function buildIndex(files, onProgress) {
     const overview = /(^|\/)readme\./i.test(path);
     for (let start = 0; start < content.length; start += 800) {
       if (performance.now() - sliceStart >= 24) {
-        await new Promise(resolve => setTimeout(resolve, 0));
+        if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+        else await new Promise(resolve => setTimeout(resolve, 0));
         sliceStart = performance.now();
       }
       const text = content.slice(start, start + 1000).trim();

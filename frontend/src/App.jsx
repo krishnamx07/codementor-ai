@@ -63,6 +63,7 @@ export default function App() {
   const sourceAction = useRef(null);
   const pendingComposerFocus = useRef(false);
   const ready = files.length > 0 && indexed;
+  const indexing = busy === 'index';
 
   useEffect(() => {
     let cancelled = false;
@@ -150,7 +151,7 @@ export default function App() {
   }, [hydrated, files, title, indexed, notes, tab, filter, question, messages]);
 
   useEffect(() => {
-    if (!hydrated || !files.length || backupReady.current) return;
+    if (!hydrated || !files.length || indexing || backupReady.current) return;
     let cancelled = false;
     const id = backupId.current || crypto.randomUUID();
     backupId.current = id;
@@ -169,7 +170,7 @@ export default function App() {
     }
     saveSources();
     return () => { cancelled = true; };
-  }, [hydrated, files]);
+  }, [hydrated, files, indexing]);
 
   function rememberScroll(name, event) {
     if (!notebookState.current.signature) return;
