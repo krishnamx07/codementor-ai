@@ -4,7 +4,7 @@
 
 **Explore a codebase by asking questions about the files behind it.**
 
-[**Open CodeMentor ↗**](https://codementor-web-ai.vercel.app/) &nbsp; · &nbsp; [Try the example](#try-the-example) &nbsp; · &nbsp; [Run locally](#run-locally) &nbsp; · &nbsp; [Deploy on Vercel](#deploy-on-vercel)
+[**Open CodeMentor ↗**](https://codementor-web-ai.vercel.app/) &nbsp; · &nbsp; [Try the example](#try-the-example) &nbsp; · &nbsp; [Run locally](#run-locally)
 
 </div>
 
@@ -73,7 +73,7 @@ npm ci
 npm run dev -- --mode browser
 ```
 
-Open [localhost:5173](http://localhost:5173) to try the interface, upload a ZIP, and test browser indexing. The Vite dev server alone does not run the Vercel answer function or the GitHub archive rewrite. Use the hosted app for chat or deploy your own instance below.
+Open [localhost:5173](http://localhost:5173) to try the interface, upload a ZIP, and test browser indexing. The Vite dev server alone does not run the Vercel answer function or the GitHub archive rewrite. Use the [hosted app](https://codementor-web-ai.vercel.app/) for chat.
 
 Run these checks from `frontend/` to test and build the browser client.
 
@@ -81,14 +81,6 @@ Run these checks from `frontend/` to test and build the browser client.
 node --test tests/*.test.js
 npm run build -- --mode browser
 ```
-
-## Deploy on Vercel
-
-1. Import your fork into Vercel. Set the **Root Directory** to `frontend` and select **Vite**.
-2. Add `GROQ_API_KEY` to the server-side environment. Keep it out of the repository and client-side `VITE_*` variables.
-3. Use the [included Vercel configuration](frontend/vercel.json). It builds with `npm run build -- --mode browser`, routes GitHub archives, and configures the answer function.
-4. Set the allowed origin in [`frontend/api/answer.js`](frontend/api/answer.js) to your exact production origin, including `https://` and no trailing slash. Redeploy after changing it. A mismatched origin causes chat to return HTTP 403.
-5. Open the deployment in a fresh browser session. Load the flashcard example, send a question, check its source references, and refresh to confirm the chat returns.
 
 <details>
 <summary><strong>Alternative deployment with Python and Docker</strong></summary>
