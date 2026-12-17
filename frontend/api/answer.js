@@ -2,7 +2,10 @@ import { providerText } from '../src/api/answerStream.js';
 import { retryAfterSeconds } from '../src/api/chatRetry.js';
 
 const requests = [];
-const SITE_ORIGIN = 'https://codementor-web-krish.vercel.app';
+const SITE_ORIGINS = new Set([
+  'https://codementor-web-ai.vercel.app',
+  'https://codementor-web-krish.vercel.app',
+]);
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const VISITOR_REQUESTS_PER_MINUTE = 12;
@@ -15,7 +18,7 @@ function retryable(res, status, detail, seconds) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ detail: 'Use POST.' });
-  if (req.headers.origin !== SITE_ORIGIN) return res.status(403).json({ detail: 'Open CodeMentor to chat.' });
+  if (!SITE_ORIGINS.has(req.headers.origin)) return res.status(403).json({ detail: 'Open CodeMentor to chat.' });
 
   const stream = req.body?.stream === true;
   const { question, context, history = [] } = req.body || {};

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Workspace from './Workspace';
 import LiveReply from './LiveReply';
 import { createPlayback } from './api/playback';
 import { flushSync } from 'react-dom';
@@ -7,7 +8,7 @@ import AnswerMarkdown, { architectureGuidance, isArchitectureQuestion } from './
 import api, { browserWorkspace, openWorkspace } from './api/api';
 import { MAX_SOURCE_MIB } from './api/projectSources';
 import { formatRetryTime, retryAfterSeconds } from './api/chatRetry';
-import { readBackup, writeBackup, removeBackup } from './notebookBackup';
+import { notebookKey as NOTEBOOK_KEY, readBackup, writeBackup, removeBackup } from './notebookBackup';
 import './App.css';
 
 const tools = [
@@ -16,8 +17,6 @@ const tools = [
   { title: 'Code walkthrough', theme: 'walkthrough', description: 'Trace the code from its entry point', prompt: 'Walk me through the main execution flow of this project, from entry point to the core functionality. Reference the relevant files.' },
   { title: 'Set up and run', theme: 'setup', description: 'Install, configure, and start the project', prompt: 'Explain how to set up and run this project using the configuration and documentation in the source files. Identify any required environment variables without exposing secret values.' },
 ];
-
-const NOTEBOOK_KEY = 'codementor-notebook';
 
 function readNotebook() {
   try { return JSON.parse(sessionStorage.getItem(NOTEBOOK_KEY) || '{}') || {}; }
@@ -51,6 +50,39 @@ function ImportProgress({ progress }) {
       <div><span>{detail}</span><span>{eta}</span></div>
     </div>
   );
+}
+
+function PanelToggle({ panel, hidden, onChange }) {
+  const label = (hidden ? 'Show ' : 'Hide ') + panel;
+  return (
+    <button type="button" className="panel-toggle" aria-label={label} title={label}
+      aria-controls={panel.toLowerCase() + '-panel'} aria-expanded={!hidden}
+      onClick={event => {
+        const id = event.currentTarget.getAttribute('aria-controls');
+        flushSync(() => onChange(!hidden));
+        document.querySelector(`.panel-toggle[aria-controls="${id}"][aria-expanded="${hidden}"]`)?.focus({ preventScroll: true });
+      }}>
+      {hidden && panel}
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+        <rect x="2.5" y="4" width="19" height="16" rx="3" />
+        <path d={panel === 'Sources' ? 'M9 4v16' : 'M15 4v16'} />
+      </svg>
+    </button>
+  );
+}
+
+function useHiddenPanel(panel) {
+  const key = 'codementor.hidden.' + panel;
+  const [hidden, setHidden] = useState(() => {
+    try { return localStorage.getItem(key) === 'true'; }
+    catch { return false; }
+  });
+  function update(value) {
+    setHidden(value);
+    try { localStorage.setItem(key, String(value)); }
+    catch { /* Storage may be disabled. Keep the current session usable. */ }
+  }
+  return [hidden, update];
 }
 
 function ThemeToggle() {
@@ -124,6 +156,8 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [notes, setNotes] = useState([]);
   const [noteAction, setNoteAction] = useState(null);
+  const [sourcesHidden, hideSources] = useHiddenPanel('sources');
+  const [studioHidden, hideStudio] = useHiddenPanel('studio');
   const [tab, setTab] = useState('chat');
   const chatScroll = useRef(null);
   const playback = useRef(null);
@@ -322,6 +356,7 @@ export default function App() {
   }
 
   function goToSources() {
+    if (window.matchMedia('(min-width:901px)').matches) hideSources(false);
     setTab('sources');
     requestAnimationFrame(() => sourceAction.current?.focus());
   }
@@ -393,7 +428,7 @@ export default function App() {
       await api.post('/api/index-project', undefined, browserWorkspace ? { onProgress: setIndexProgress } : undefined);
       setIndexed(true); setMessages([]); setTab('chat');
     }
-    catch (err) { setIndexError(err.response?.data?.detail || 'Indexing failed. Please try again.'); setTab('sources'); }
+    catch (err) { setIndexError(err.response?.data?.detail || 'Indexing failed. Please try again.'); goToSources(); }
     finally { setIndexProgress(null); setBusy(''); }
   }
   async function ask(text = question) {
@@ -477,9 +512,9 @@ export default function App() {
     )}
     {backupNotice && <p className="error-banner" role="status">{backupNotice}</p>}
     <nav className="mobile-tabs" aria-label="Workspace panels">{['sources', 'chat', 'studio'].map(item => <button key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>
-    <main className="workspace">
-      <aside className={`panel sources-panel ${tab === 'sources' ? 'mobile-active' : ''}`} aria-label="Sources">
-        <div className="panel-heading"><h2>Sources</h2></div>
+    <Workspace sourcesHidden={sourcesHidden} studioHidden={studioHidden}>
+      <aside id="sources-panel" className={`panel sources-panel ${tab === 'sources' ? 'mobile-active' : ''}`} aria-label="Sources">
+        <div className="panel-heading"><h2>Sources</h2><PanelToggle panel="Sources" hidden={false} onChange={hideSources} /></div>
         {files.length > 0 && <div className="source-actions"><button ref={files.length && !indexed ? undefined : sourceAction} className="outline-button full" onClick={() => { setError(''); setModal(true); }} disabled={!!busy}><FiPlus aria-hidden="true" /> Add sources</button></div>}
         {files.length ? <>
           <div className="source-search"><FiSearch aria-hidden="true" /><input aria-label="Search source files" placeholder="Search sources" value={filter} onChange={e => setFilter(e.target.value)} /></div>
@@ -508,7 +543,11 @@ export default function App() {
             </aside>
 
       <section id="chat" className={`panel chat-panel ${tab === 'chat' ? 'mobile-active' : ''}`} aria-label="Chat">
-        <div className="panel-heading"><h2>Chat</h2><div className="chat-heading-actions"><span className="small-label">{ready ? files.length.toLocaleString() + ' files indexed' : ''}</span>{messages.length > 0 && <button className="icon-button" aria-label="Clear conversation" title="Clear conversation" disabled={!!busy} onClick={clearChat}><FiTrash2 aria-hidden="true" /></button>}</div></div>
+        <div className="panel-heading"><div className="chat-title">
+            <h2>Chat</h2>
+            {sourcesHidden && <PanelToggle panel="Sources" hidden onChange={hideSources} />}
+            {studioHidden && <PanelToggle panel="Studio" hidden onChange={hideStudio} />}
+          </div><div className="chat-heading-actions"><span className="small-label">{ready ? files.length.toLocaleString() + ' files indexed' : ''}</span>{messages.length > 0 && <button className="icon-button" aria-label="Clear conversation" title="Clear conversation" disabled={!!busy} onClick={clearChat}><FiTrash2 aria-hidden="true" /></button>}</div></div>
         <div className="chat-scroll" ref={chatScroll} onScroll={event => rememberScroll('chat', event)} aria-busy={busy === 'chat'}>
           {!messages.length ? <div className="chat-welcome">{!files.length ? <>
             <div className="study-art" aria-hidden="true">
@@ -535,11 +574,11 @@ export default function App() {
             : retryUntil > 0 && <span className="chat-retry-ready" role="status">You can send your question again.</span>}
         </div>}
         {files.length > 0 && <div className="composer-area">
-          <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="2" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question while your files are indexed…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{retrySeconds > 0 ? 'Question saved as a draft' : ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || retrySeconds > 0 || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>}
+          <form className={`composer ${!ready ? 'unavailable' : ''}`} onSubmit={e => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about your codebase</label><textarea id="question" ref={composer} rows="1" value={question} onChange={e => setQuestion(e.target.value)} disabled={!files.length || !!busy} placeholder={ready ? 'Ask about your codebase…' : 'Draft a question while your files are indexed…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) ask(); } }} /><div className="composer-bottom"><span>{retrySeconds > 0 ? 'Question saved as a draft' : ready ? files.length + ' sources' : files.length ? 'Index sources to send' : 'Add sources to start'}</span><button type="submit" className="send-button" aria-label="Send question" disabled={!ready || !!busy || retrySeconds > 0 || !question.trim()}><FiArrowUp aria-hidden="true" /></button></div></form><p className="composer-caption">Answers are based on your sources. Always review important details.</p></div>}
       </section>
 
-      <aside className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-labelledby="studio-title">
-        <div className="panel-heading"><h2 id="studio-title">Studio</h2></div>
+      <aside id="studio-panel" className={`panel studio-panel ${tab === 'studio' ? 'mobile-active' : ''}`} aria-labelledby="studio-title">
+        <div className="panel-heading"><h2 id="studio-title">Studio</h2><PanelToggle panel="Studio" hidden={false} onChange={hideStudio} /></div>
         <div className="studio-content" ref={studioScroll} onScroll={event => rememberScroll('studio', event)}>
           <h3 className="studio-actions-heading" id="studio-actions-title">Ask about this project</h3>
           <div className="studio-actions" role="group" aria-labelledby="studio-actions-title">
@@ -577,7 +616,7 @@ export default function App() {
                       </form>
                     ) : (
                       <>
-                        <AnswerMarkdown text={note.text} />
+                        <div className="note-body"><AnswerMarkdown note text={note.text} /></div>
                         {noteAction?.id === note.id && noteAction.kind === 'delete' ? (
                           <div className="studio-note-confirm">
                             <p>Delete this saved note?</p>
@@ -606,7 +645,7 @@ export default function App() {
           </section>
         </div>
       </aside>
-    </main>
+    </Workspace>
 
     <dialog
       className="source-dialog"

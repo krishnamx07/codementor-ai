@@ -1,4 +1,5 @@
 import ReactMarkdown from 'react-markdown';
+import noteTableLabels from './noteTableLabels';
 import remarkGfm from 'remark-gfm';
 import ArchitectureFlow from './ArchitectureFlow';
 import './flowchart.css';
@@ -93,7 +94,7 @@ function DiagramUnavailable() {
   return <p role="status">CodeMentor couldn’t render this diagram. Ask for the architecture again to retry.</p>;
 }
 
-export default function AnswerMarkdown({ text, assistant = true }) {
+export default function AnswerMarkdown({ text, assistant = true, note = false }) {
   if (assistant) {
     text = text.replace(/^#{1,6}[ \t]+Journey object[ \t]*\r?\n(?=\s*(?:\x60{3}[^\n]*\n\s*)?\{\s*"(?:summary|steps|journey)"\s*:)/gim, '');
   }
@@ -102,11 +103,11 @@ export default function AnswerMarkdown({ text, assistant = true }) {
     const model = end && parseArchitecture(text.slice(0, end));
     return <>
       {model ? <ArchitectureFlow model={model} /> : <DiagramUnavailable />}
-      {end > 0 && <AnswerMarkdown text={text.slice(end).trimStart()} />}
+      {end > 0 && <AnswerMarkdown note={note} text={text.slice(end).trimStart()} />}
     </>;
   }
 
-  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={note ? [noteTableLabels] : []} components={{
     pre({ node, children }) {
       const code = node.children[0];
       const language = code?.properties?.className || [];

@@ -11,7 +11,7 @@
   color:var(--ink);
   font-family:Inter,"Segoe UI",system-ui,sans-serif;
 }
-.app-shell { --gutter:clamp(10px,1.2vw,24px); padding:0 var(--gutter) var(--gutter); }
+.app-shell { min-height:0; --gutter:clamp(10px,1.2vw,24px); padding:0 var(--gutter) var(--gutter); }
 .topbar {
   height:66px;
   margin:0 calc(-1 * var(--gutter)) var(--gutter);
@@ -87,13 +87,43 @@
 .message .text-button,.citations { font-size:13px; color:var(--accent); }
 .message .text-button { background:var(--soft); padding:8px 12px; border-radius:9px; font-weight:600; }
 .message .text-button:enabled:hover { background:#dfe3ff; }
-.composer { border:1px solid #c6cce4; background:white; box-shadow:0 4px 18px #1b22560c; }
-.composer textarea { font-size:15px; }
-.send-button { width:40px; height:40px; }
+.composer { padding:10px 12px 7px 15px; border:1px solid #c6cce4; background:white; box-shadow:0 4px 18px #1b22560c; }
+.composer textarea {
+  display:block;
+  min-height:1.6em;
+  max-height:5lh;
+  font-size:15px;
+  overflow-y:auto;
+}
+@supports (field-sizing:content) {
+  .composer textarea { field-sizing:content; resize:none; }
+}
+.send-button { width:36px; height:36px; }
 .studio-notes-empty,.saved-note { background:#fff9e6; border-radius:10px; border:1px solid #f3e7bc; color:#69572e; font-size:13px; }
 .saved-note summary { font-size:14px; font-weight:600; }
 @media (min-width:901px) {
-  .workspace { grid-template-columns:minmax(219px, .89fr) minmax(340px,2.1fr) minmax(272px,1.08fr); }
+  /* Slide full-width sidebars past the edges without squeezing their contents. */
+  .workspace {
+    position:relative;
+    display:flex;
+    gap:var(--panel-gap);
+    overflow:clip;
+  }
+  .workspace > aside { flex:0 0 var(--panel-width); }
+  .sources-panel { --panel-width:var(--sources-width); }
+  .studio-panel { --panel-width:var(--studio-width); }
+  .chat-panel { flex:1; }
+  .workspace[data-hide-sources=true] .sources-panel {
+    margin-left:calc(-1 * (var(--panel-width) + var(--panel-gap)));
+  }
+  .workspace[data-hide-studio=true] .studio-panel {
+    margin-right:calc(-1 * (var(--panel-width) + var(--panel-gap)));
+  }
+  .workspace[data-hide-sources=true] .sources-panel,
+  .workspace[data-hide-studio=true] .studio-panel {
+    visibility:hidden;
+    pointer-events:none;
+  }
 }
 @media (max-width:900px) {
   .mobile-tabs { background:#e1e5f5; }
@@ -218,3 +248,101 @@
 [data-theme=dark] .journey-card::before { border-color:var(--accent); }
 [data-theme=dark] .journey-arrow { background:var(--accent); }
 [data-theme=dark] .journey-arrow::after { border-top-color:var(--accent); }
+
+/* Use the note width because Studio can be narrow even on desktop. */
+.note-body { position:relative; container-type:inline-size; margin:14px 0; line-height:1.6; }
+.note-body > :is(p,ul,ol,pre,table) { margin-block:10px; }
+.note-body > :is(h1,h2,h3,h4,h5,h6) { font-size:15px; font-weight:650; line-height:1.35; margin:18px 0 8px; }
+.note-body li + li { margin-top:6px; }
+.note-body code { font-size:.94em; }
+.note-body pre { padding:10px; background:#0000000c; border-radius:6px; }
+.note-body table { width:100%; border-collapse:collapse; font-size:13px; }
+.note-body :is(th,td) { padding:8px; text-align:left; vertical-align:top; border-bottom:1px solid currentColor; border-color:color-mix(in srgb,currentColor 20%,transparent); }
+.note-body th { background:#0000000a; }
+.note-field { display:none; }
+@container (max-width: 560px) {
+  .note-body table:has(tbody) thead {
+    position:absolute; inset:0 auto auto 0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  .note-body :is(table,tbody,tr,td) { display:block; }
+  .note-body tbody tr {
+    padding:12px;
+    margin-block:10px;
+    border-radius:9px;
+    border:1px solid color-mix(in srgb,currentColor 18%,transparent);
+    background:color-mix(in srgb,var(--surface) 52%,transparent);
+  }
+  .note-body td { border:0; padding:0; text-align:left !important; }
+  .note-body td + td { margin-top:9px; }
+  .note-body td:first-child { font-weight:650; font-size:14px; }
+  .note-field { display:block; font:600 12px/1.5 system-ui,sans-serif; margin-bottom:1px; opacity:.85; }
+}
+
+/* Keep short landscape windows usable when the controls exceed the panel height. */
+@media (max-height:560px) {
+  .panel { min-height:0; overflow-y:auto; }
+  .chat-scroll { min-height:96px; }
+  .studio-content { position:relative; }
+}
+
+.panel-toggle { display:none; }
+.chat-title { display:flex; align-items:center; gap:8px; }
+@media (min-width:901px) {
+  .sources-panel .panel-heading, .studio-panel .panel-heading {
+    justify-content:flex-start;
+    gap:6px;
+  }
+  .panel-toggle {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    min-width:34px;
+    height:34px;
+    border-radius:8px;
+    color:var(--muted);
+    font-size:13px;
+    font-weight:500;
+  }
+  .panel-toggle[aria-expanded=false] { padding:0 9px; border:1px solid var(--line); }
+  .panel-toggle:hover, .panel-toggle:focus-visible { color:var(--accent); background:var(--soft); }
+}
+
+.panel-divider { display:none; }
+@media (min-width:901px) {
+  .panel-divider {
+    display:grid;
+    place-items:center;
+    position:absolute;
+    inset-block:0;
+    width:var(--panel-gap);
+    cursor:col-resize;
+    touch-action:none;
+    user-select:none;
+    outline:none;
+  }
+  .divider-sources { left:var(--sources-width); }
+  .divider-studio { right:var(--studio-width); }
+  .panel-divider::after {
+    content:"";
+    width:3px;
+    height:38px;
+    border-radius:3px;
+    background:var(--muted);
+    opacity:.45;
+    transition:height .16s, opacity .16s, background .16s;
+  }
+  .panel-divider:is(:hover,:active,:focus-visible)::after {
+    background:var(--accent);
+    height:76px;
+    opacity:1;
+  }
+  .workspace:has(.panel-divider:active) { user-select:none; }
+}
+
+.transfer-page { display:grid; place-items:center; min-height:100dvh; padding:20px; }
+.transfer-page section { width:min(100%,480px); padding:28px; background:var(--surface); border:1px solid var(--line); border-radius:18px; overflow-wrap:anywhere; }
+.transfer-page strong,.transfer-page a { color:var(--accent); }
+.transfer-page h1 { font:normal 30px/1.15 Georgia,serif; margin:16px 0; }
+.transfer-page p { margin:14px 0; line-height:1.6; color:var(--muted); }
+.transfer-page a { text-decoration:underline; text-underline-offset:3px; }

@@ -41,6 +41,16 @@
   .brand-icon,.connection.online i,.studio-note-count,.indexed-status { animation:cm-pop 350ms var(--ease-out); }
   .project-name,.panel,.indexing-status,.composer-area,.studio-notes-empty { animation:var(--arrive); }
   @media (min-width:901px) {
+    .workspace > aside {
+      --slide-duration:280ms;
+      transition:margin-left var(--slide-duration) var(--ease-out),
+        margin-right var(--slide-duration) var(--ease-out), visibility 0s;
+    }
+    /* Hide after sliding out, but allow keyboard focus immediately on opening. */
+    .workspace[data-hide-sources=true] .sources-panel,
+    .workspace[data-hide-studio=true] .studio-panel {
+      transition-delay:0s, 0s, var(--slide-duration);
+    }
     .chat-panel { animation-delay:45ms; }
     .studio-panel { animation-delay:90ms; }
   }
@@ -122,4 +132,8 @@
 .live-reply .message-content > :last-child:is(p,h1,h2,h3,ul,ol)::after {
   content:""; display:inline-block; width:.5em; height:.5em; margin-left:.35em;
   vertical-align:middle; border-radius:50%; background:var(--accent);
+}
+
+@media (min-width:901px) and (prefers-reduced-motion:no-preference) {
+  .panel-divider { animation:cm-fade 120ms ease-out 220ms backwards; }
 }

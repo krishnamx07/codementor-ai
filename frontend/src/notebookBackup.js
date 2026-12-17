@@ -1,3 +1,4 @@
+export const notebookKey = 'codementor-notebook';
 const databaseName = 'codementor-browser-backups';
 
 async function access(mode, operation) {
