@@ -1,0 +1,33 @@
+name: Daily repository check
+on:
+  schedule:
+    - cron: '17 4,12 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: daily-repository-check
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify README and tracked files
+        run: |
+          set -eu
+          DAY=$(date +%F)
+          test -s README.md
+          iconv -f UTF-8 -t UTF-8 README.md >/dev/null
+          git fsck --no-dangling
+          git diff --quiet HEAD --
+          message="Automated repository check $DAY"
+          if git log -1 --fixed-strings --grep="$message" --format=%H | grep -q .; then exit 0; fi
+          git config user.name krishnamx07
+          git config user.email "88646425+krishnamx07@users.noreply.github.com"
+          git commit --allow-empty -m "$message" -m "Verified README encoding and Git objects. No file changes."
+          git push origin HEAD:main
